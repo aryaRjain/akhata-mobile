@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": false,
+    "rootDir": "./src/features/ledger",
+    "outDir": ".test-dist",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "esModuleInterop": true,
+    "target": "ES2022",
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/features/ledger/types.ts",
+    "src/features/ledger/ledgerMath.ts",
+    "src/features/ledger/masterData.ts",
+    "src/features/ledger/salesPurchase.ts",
+    "src/features/ledger/receiptPayment.ts",
+    "src/features/ledger/jvUchlak.ts",
+    "src/features/ledger/reportsMath.ts",
+    "src/features/ledger/settingsAndPassword.ts",
+    "src/features/ledger/storage.ts",
+    "src/features/ledger/sampleData.ts",
+    "src/features/ledger/__tests__/**/*.ts"
+  ]
+}

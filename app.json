@@ -1,37 +1,35 @@
 {
   "expo": {
-    "name": "Ledger Preview",
+    "name": "Akhata",
     "slug": "ledger-preview",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/akhata.png",
     "scheme": "ledgerpreview",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/images/icon.png",
+      "icon": "./assets/images/akhata.png",
       "bundleIdentifier": "com.aryajain.ledgerpreview"
     },
     "android": {
       "package": "com.aryajain.ledgerpreview",
       "adaptiveIcon": {
-        "backgroundColor": "#E9EDC5",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/images/akhata.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/akhata.png"
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#E9EDC5",
-          "image": "./assets/images/splash-icon.png",
+          "backgroundColor": "#FFFFFF",
+          "image": "./assets/images/akhata.png",
           "imageWidth": 120
         }
       ]

@@ -1,18 +1,56 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { Stack } from 'expo-router';
+import Head from 'expo-router/head';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import React, { useEffect } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { LedgerStateProvider } from '@/features/ledger/LedgerStateContext';
+import { LedgerColors } from '@/features/ledger/theme';
+import { expo } from '../../app.json';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
-SplashScreen.preventAutoHideAsync();
+export default function RootLayout() {
+  useEffect(() => {
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <SafeAreaProvider>
+      <LedgerStateProvider>
+        <Head>
+          <title>{expo.name}</title>
+          <meta name="theme-color" content={LedgerColors.canvasPrimary} />
+        </Head>
+        <StatusBar style="dark" />
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            title: expo.name,
+            contentStyle: { backgroundColor: LedgerColors.canvasPrimary },
+            animation: 'slide_from_right',
+          }}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="employee" />
+          <Stack.Screen name="products" />
+          <Stack.Screen name="accounts" />
+          <Stack.Screen name="change-password" />
+          <Stack.Screen name="settings" />
+          <Stack.Screen name="transactions/index" />
+          <Stack.Screen name="transactions/sales" />
+          <Stack.Screen name="transactions/purchase" />
+          <Stack.Screen name="transactions/receipts" />
+          <Stack.Screen name="transactions/payments" />
+          <Stack.Screen name="transactions/jv" />
+          <Stack.Screen name="transactions/uchlak" />
+          <Stack.Screen name="reports/index" />
+          <Stack.Screen name="reports/ledger" />
+          <Stack.Screen name="reports/statement" />
+          <Stack.Screen name="reports/registers" />
+          <Stack.Screen name="reports/balances/index" />
+          <Stack.Screen name="reports/balances/output" />
+        </Stack>
+      </LedgerStateProvider>
+    </SafeAreaProvider>
   );
 }
