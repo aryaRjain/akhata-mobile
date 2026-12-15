@@ -22,6 +22,7 @@ import {
   saveUchlakVoucher,
 } from './jvUchlak';
 import { getDefaultLedgerDateRange, getLocalTodayCalendarDay } from './ledgerMath';
+import { projectAllVouchersToLedgerEntries } from './postingEngine';
 import {
   type AccountDraftInput,
   type DeleteOutcome,
@@ -518,13 +519,26 @@ export function LedgerStateProvider({ children }: { children: React.ReactNode })
     [commitNextSnapshot],
   );
 
+  const effectiveVouchers = useMemo(
+    () =>
+      projectAllVouchersToLedgerEntries({
+        baseVouchers: vouchers,
+        txVouchers,
+        cashBankVouchers,
+        jvVouchers,
+        uchlakVouchers,
+        accounts,
+      }),
+    [vouchers, txVouchers, cashBankVouchers, jvVouchers, uchlakVouchers, accounts],
+  );
+
   const value = useMemo<LedgerStateContextValue>(
     () => ({
       isStorageReady,
       accounts,
       employees,
       products,
-      vouchers,
+      vouchers: effectiveVouchers,
       txVouchers,
       cashBankVouchers,
       jvVouchers,
@@ -562,7 +576,7 @@ export function LedgerStateProvider({ children }: { children: React.ReactNode })
       accounts,
       employees,
       products,
-      vouchers,
+      effectiveVouchers,
       txVouchers,
       cashBankVouchers,
       jvVouchers,

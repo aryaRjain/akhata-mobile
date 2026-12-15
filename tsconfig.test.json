@@ -19,6 +19,7 @@
     "src/features/ledger/receiptPayment.ts",
     "src/features/ledger/jvUchlak.ts",
     "src/features/ledger/reportsMath.ts",
+    "src/features/ledger/postingEngine.ts",
     "src/features/ledger/settingsAndPassword.ts",
     "src/features/ledger/storage.ts",
     "src/features/ledger/sampleData.ts",

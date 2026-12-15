@@ -1,16 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getLocalTodayCalendarDay } from '../ledgerMath';
+import { useLedgerState } from '../LedgerStateContext';
+import {
+  formatDisplayDate,
+  formatIndianAmount,
+  getLocalTodayCalendarDay,
+} from '../ledgerMath';
+import { buildMonthlyRegisterRows } from '../postingEngine';
 import { getFinancialYearMonths } from '../reportsMath';
 import { LedgerColors, LedgerMetrics } from '../theme';
 
 /**
  * S-15 Registers screen.
- * Reproduces the observed April-March month strip and empty register output state;
- * populated register rows remain unresolved in Phase 1/2 discovery.
+ * Displays the April-March FY month strip and all Sales, Purchase, Receipt,
+ * Payment, JV, and Uchlak vouchers recorded in the selected month.
  */
 export function RegistersScreen() {
+  const { txVouchers, cashBankVouchers, jvVouchers, uchlakVouchers } = useLedgerState();
   const months = useMemo(
     () => getFinancialYearMonths(getLocalTodayCalendarDay()),
     [],
@@ -20,6 +27,22 @@ export function RegistersScreen() {
   const selectedMonth = useMemo(
     () => months.find((m) => m.key === selectedKey) ?? months[0],
     [months, selectedKey],
+  );
+
+  const rows = useMemo(
+    () =>
+      buildMonthlyRegisterRows(selectedKey, {
+        txVouchers,
+        cashBankVouchers,
+        jvVouchers,
+        uchlakVouchers,
+      }),
+    [selectedKey, txVouchers, cashBankVouchers, jvVouchers, uchlakVouchers],
+  );
+
+  const totalPaise = useMemo(
+    () => rows.reduce((sum, r) => sum + r.amountPaise, 0),
+    [rows],
   );
 
   return (
@@ -61,16 +84,51 @@ export function RegistersScreen() {
           })}
         </ScrollView>
 
-        {/* Observed Empty Output State */}
-        <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>
-            {selectedMonth ? selectedMonth.label : 'Registers'}
-          </Text>
-          <Text style={styles.emptyBody}>
-            No register entries shown for this month. Populated register rows remain
-            unresolved in Phase 1/2 discovery.
-          </Text>
-        </View>
+        {/* Register Rows or Empty State */}
+        {rows.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>
+              {selectedMonth ? selectedMonth.label : 'Registers'}
+            </Text>
+            <Text style={styles.emptyBody}>
+              No register entries for {selectedMonth ? selectedMonth.label : 'this month'}.
+            </Text>
+          </View>
+        ) : (
+          <>
+            <ScrollView
+              style={styles.rowsScroll}
+              contentContainerStyle={styles.rowsContent}>
+              {rows.map((row) => (
+                <View key={`${row.voucherType}-${row.id}`} style={styles.rowCard}>
+                  <View style={styles.rowTop}>
+                    <View style={styles.typeBadge}>
+                      <Text style={styles.typeBadgeText}>
+                        {row.voucherType} #{row.docNumber}
+                      </Text>
+                    </View>
+                    <Text style={styles.rowDate}>{formatDisplayDate(row.date)}</Text>
+                  </View>
+                  <View style={styles.rowBottom}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowAccount} numberOfLines={1}>
+                        {row.accountName}
+                      </Text>
+                      <Text style={styles.rowStatus}>{row.statusLabel}</Text>
+                    </View>
+                    <Text style={styles.rowAmount}>
+                      ₹ {formatIndianAmount(row.amountPaise)}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+            <View style={styles.totalBar}>
+              <Text style={styles.totalText}>Total ({rows.length})</Text>
+              <Text style={styles.totalText}>₹ {formatIndianAmount(totalPaise)}</Text>
+            </View>
+          </>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -153,5 +211,77 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: LedgerColors.inkSecondary,
     textAlign: 'center',
+  },
+  rowsScroll: {
+    flex: 1,
+  },
+  rowsContent: {
+    gap: 8,
+    paddingBottom: 12,
+  },
+  rowCard: {
+    backgroundColor: LedgerColors.cardSurface,
+    borderRadius: LedgerMetrics.radiusCard,
+    borderWidth: 1,
+    borderColor: LedgerColors.cardBorder,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 6,
+  },
+  rowTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  typeBadge: {
+    backgroundColor: LedgerColors.selection,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  typeBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: LedgerColors.onSelection,
+  },
+  rowDate: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: LedgerColors.inkSecondary,
+  },
+  rowBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  rowAccount: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: LedgerColors.inkPrimary,
+  },
+  rowStatus: {
+    fontSize: 12,
+    color: LedgerColors.inkSecondary,
+  },
+  rowAmount: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: LedgerColors.inkPrimary,
+  },
+  totalBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: LedgerColors.totalHighlight,
+    borderRadius: LedgerMetrics.radiusInput,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  totalText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: LedgerColors.inkPrimary,
   },
 });

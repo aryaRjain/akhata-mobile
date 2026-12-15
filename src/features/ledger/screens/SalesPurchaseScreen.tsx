@@ -166,6 +166,7 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
     accounts,
     products,
     txVouchers,
+    appSettings,
     pendingAccountReturn,
     pendingProductReturn,
     setPendingAccountReturn,
@@ -174,9 +175,26 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
     deleteTxVoucher,
   } = useLedgerState();
 
+  const defaultWalkInParty = useMemo(() => {
+    if (
+      kind !== 'Sales' ||
+      !appSettings.walkInCustomer ||
+      !appSettings.salesCashAccountId
+    ) {
+      return null;
+    }
+    return accounts.find((a) => a.id === appSettings.salesCashAccountId) ?? null;
+  }, [accounts, appSettings.salesCashAccountId, appSettings.walkInCustomer, kind]);
+
   const initialToday = useMemo(() => getLocalTodayCalendarDay(), []);
-  const [draft, setDraft] = useState<VoucherDraftState>(() => emptyVoucherDraft(initialToday));
-  const [baseline, setBaseline] = useState<VoucherDraftState>(() => emptyVoucherDraft(initialToday));
+  const [draft, setDraft] = useState<VoucherDraftState>(() => ({
+    ...emptyVoucherDraft(initialToday),
+    party: defaultWalkInParty,
+  }));
+  const [baseline, setBaseline] = useState<VoucherDraftState>(() => ({
+    ...emptyVoucherDraft(initialToday),
+    party: defaultWalkInParty,
+  }));
   const [activeTab, setActiveTab] = useState<VoucherVerificationStatus>('Non Verified');
 
   const [listModalOpen, setListModalOpen] = useState(false);
@@ -296,12 +314,15 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
   });
 
   const applyNewDraft = useCallback(() => {
-    const clean = emptyVoucherDraft(getLocalTodayCalendarDay());
+    const clean: VoucherDraftState = {
+      ...emptyVoucherDraft(getLocalTodayCalendarDay()),
+      party: defaultWalkInParty,
+    };
     setDraft(clean);
     setBaseline(clean);
     setActiveTab('Non Verified');
     setStatusBanner(null);
-  }, []);
+  }, [defaultWalkInParty]);
 
   const applyLoadedVoucher = useCallback(
     (voucher: SalesPurchaseVoucher) => {

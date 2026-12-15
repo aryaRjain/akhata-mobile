@@ -151,3 +151,22 @@ The standalone app now displays **Akhata**. Use the current colors in `src/featu
 - **Configurable `Server URL / IP` (`S-19`):** Added `serverUrl` under a new `Connection` category chip in [settingsAndPassword.ts](src/features/ledger/settingsAndPassword.ts) and [SettingsScreen.tsx](src/features/ledger/screens/SettingsScreen.tsx), preserving all 10 original documented settings under `General` (2), `Purchase` (1), and `Sales` (7). Accepts blank (offline local mode), `localhost[:port]`, static IPv4 (`192.168.x.x[:port]`), or `http(s)://...`, normalizing bare hosts to `http://...` and persisting durably in `AsyncStorage`.
 - **Android Build Configuration:** Prebuilt `android/` with `npx expo prebuild --platform android --no-install`, enabled `android:usesCleartextTraffic="true"` in `android/app/src/main/AndroidManifest.xml` for `http://localhost` and LAN static IPs, and built `android/app/build/outputs/apk/release/app-release.apk` (`96 MB`) locally with JDK 17 (`--no-daemon --max-workers=2`).
 - **Verification:** `npm run typecheck`, `npm run lint`, and `npm test` (`48/48` tests across `20` suites) all passed before the Android prebuild and APK build.
+
+---
+
+## Unified Accounting Posting Engine (Cross-System Consistency)
+
+- **Unified Posting (`src/features/ledger/postingEngine.ts`):** Added `projectAllVouchersToLedgerEntries` and `buildMonthlyRegisterRows` so every saved/edited/deleted **Sales**, **Purchase**, **Receipt**, **Payment**, **JV**, and **Uchlak** voucher immediately propagates consistently to:
+  - **Reports → Ledger / Statement (`S-14`):** `Non Verified` (and `Uchlak`) post under `Pending`, `Verified` posts under `Verified`.
+  - **Reports → Balances (`S-17`):** Period `Dr`/`Cr` and closing balances update immediately.
+  - **Reports → Registers (`S-15`):** Displays all monthly vouchers for the selected `Apr–Mar` month with totals.
+  - **M-07 / M-08 Live Account Balance:** Reflects all posted transactions.
+- **Posting Directions:**
+  - `Sales`: Party `Dr`, `Wholesale Sales Revenue` `Cr`.
+  - `Purchase`: Party `Cr`.
+  - `Receipt`: Line Account `Cr`, Header Bank/Cash `Dr`.
+  - `Payment`: Line Account `Dr`, Header Bank/Cash `Cr`.
+  - `JV`: Debit lines `Dr`, Credit lines `Cr`.
+  - `Uchlak`: `Jama` (Line `Cr`, Bank/Cash `Dr`), `Udhar` (Line `Dr`, Bank/Cash `Cr`).
+- **Settings Consistency:** `SalesPurchaseScreen` now pre-fills the configured `salesCashAccountId` when `walkInCustomer` is enabled.
+- **Verification:** `npm run typecheck`, `npm run lint`, and `npm test` (`50/50` tests across `21` suites) passed.

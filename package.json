@@ -42,7 +42,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsc -p tsconfig.test.json && node --test .test-dist/__tests__/ledgerMath.test.js .test-dist/__tests__/masterData.test.js .test-dist/__tests__/salesPurchase.test.js .test-dist/__tests__/receiptPayment.test.js .test-dist/__tests__/jvUchlak.test.js .test-dist/__tests__/reportsMath.test.js .test-dist/__tests__/settingsAndPassword.test.js .test-dist/__tests__/storage.test.js"
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/__tests__/ledgerMath.test.js .test-dist/__tests__/masterData.test.js .test-dist/__tests__/salesPurchase.test.js .test-dist/__tests__/receiptPayment.test.js .test-dist/__tests__/jvUchlak.test.js .test-dist/__tests__/reportsMath.test.js .test-dist/__tests__/postingEngine.test.js .test-dist/__tests__/settingsAndPassword.test.js .test-dist/__tests__/storage.test.js"
   },
   "private": true
 }
