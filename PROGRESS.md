@@ -170,3 +170,23 @@ The standalone app now displays **Akhata**. Use the current colors in `src/featu
   - `Uchlak`: `Jama` (Line `Cr`, Bank/Cash `Dr`), `Udhar` (Line `Dr`, Bank/Cash `Cr`).
 - **Settings Consistency:** `SalesPurchaseScreen` now pre-fills the configured `salesCashAccountId` when `walkInCustomer` is enabled.
 - **Verification:** `npm run typecheck`, `npm run lint`, and `npm test` (`50/50` tests across `21` suites) passed.
+
+---
+
+## PDF Export, Balances Summary & Invoice Print
+
+- **Package:** Added `expo-print` (SDK 58 compatible) and `src/features/ledger/printPdf.ts` (`printHtmlDocument`) + `src/features/ledger/printTemplates.ts`.
+- **Statement (`S-14`) → `PDF`:** Generates formatted account statement HTML (account, tab, date range, opening balance, rows, totals, closing balance) and opens the native Print / Save-as-PDF sheet.
+- **Balances (`S-17`) → `PDF` & `Summary`:** `PDF` exports the filtered Balances report; `Summary` opens a modal with group-wise `Dr`, `Cr`, and Net Position totals plus a `Print / PDF` button.
+- **Sales / Purchase (`S-07`, `S-08`) → `Print`:** Generates invoice/voucher printout respecting `appSettings.invoiceCopies` and `appSettings.printer`, opening the native Print / Save-as-PDF sheet.
+- **Verification:** `npm run typecheck`, `npm run lint`, and `npm test` (`51/51` tests across `22` suites) passed.
+
+---
+
+## Packing Size, Live Stock Display & Reports → Inventory
+
+- **Packing Size (`M-06`, `S-07`, `S-08`):** Replaced `Qty` in Add Item / Edit Item with `Box | Packing Size | Rate`. `Packing Size` has two independently tappable empty integer inputs (`[___] × [___]`) accepting positive whole numbers (including 2-, 3-, and 4+ digit values), normalizing leading zeros (`024 × 036` → `24 × 36`) while keeping `24 × 36` and `36 × 24` distinct. `Done` on the first dimension advances to the second; `Done` on the second valid dimension advances to `Rate`. Clear and Backspace affect only the active field. Internal `Qty` is fixed to `1` (`qtyScaled = 1000`), so `Amount = Box × Rate` with half-up paise rounding. Updated the voucher table to `Product | Box | Packing Size | Rate | Amount`.
+- **Available Stock Display:** Both Sales and Purchase item dialogs display the live available box count from committed `txVouchers` right-aligned before the chevron (`accessibilityLabel="${availableBoxes} boxes available"`), blank while incomplete and `0` for valid empty combinations.
+- **Reports → Inventory (`src/app/reports/inventory.tsx` & `InventoryScreen.tsx`):** Added `Inventory` to `Reports` with `Product | Packing Size | Available Boxes` columns, keyed internally by `(productId, packDim1, packDim2)` so product renames preserve stock.
+- **Stock Movements & Enforcement (`src/features/ledger/inventory.ts`):** Purchases increase stock and Sales decrease stock once per saved voucher (`Non Verified` and `Verified` both counted once; editing replaces prior movement; deleting reverses movement). Sales or Purchase edits/deletions that would leave any `(productId, dim1, dim2)` below `0` are blocked atomically with `"insufficient stock available"` and a single `OK` button, keeping the draft/voucher intact. Legacy unsized lines and product opening balances without a valid size are excluded from active inventory while preserving historical invoice amounts.
+- **Verification:** `npm run typecheck`, `npm run lint`, `npm test` (`53/53` tests across `23` suites, including `inventory.test.ts`), and `npx expo export --platform web` passed.

@@ -11,7 +11,7 @@ import type {
   VoucherEntry,
 } from './types';
 
-export const AKHATA_STORAGE_KEY = 'akhata.preview.store.v1';
+export const AKHATA_STORAGE_KEY = 'akhata.preview.store.v2';
 export const AKHATA_STORAGE_VERSION = 1 as const;
 
 export interface StorageBackend {
@@ -54,15 +54,18 @@ export function createSeededSnapshot(): PersistedAkhataSnapshotV1 {
   return {
     version: AKHATA_STORAGE_VERSION,
     seeded: true,
-    accounts: sample.accounts,
+    accounts: sample.accounts.map((acc) => ({
+      ...acc,
+      openingBalancePaise: 0,
+    })),
     employees: sample.employees,
     products: sample.products,
     appSettings: { ...DEFAULT_APP_SETTINGS },
-    vouchers: sample.vouchers,
-    txVouchers: sample.txVouchers,
-    cashBankVouchers: sample.cashBankVouchers,
-    jvVouchers: sample.jvVouchers,
-    uchlakVouchers: sample.uchlakVouchers,
+    vouchers: [],
+    txVouchers: [],
+    cashBankVouchers: [],
+    jvVouchers: [],
+    uchlakVouchers: [],
   };
 }
 

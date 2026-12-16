@@ -1,3 +1,9 @@
+import {
+  formatPackingSizeLabel,
+  hasValidPackingSize,
+  parsePackingDimension,
+  validateStockForVoucherMutation,
+} from './inventory';
 import { formatIndianAmount, parseCalendarDay } from './ledgerMath';
 import type {
   AccountRecord,
@@ -176,6 +182,107 @@ export function evaluateLineItemDraft(draft: {
   };
 }
 
+export interface PackedLineCalculationResult {
+  valid: boolean;
+  boxScaled: number;
+  packDim1: number | null;
+  packDim2: number | null;
+  qtyScaled: number;
+  ratePaise: number;
+  unitsScaled: number;
+  amountPaise: number;
+  error: string | null;
+}
+
+/**
+ * Evaluates a Box | Packing Size (dim1 x dim2) | Rate line item.
+ * Internal Qty is fixed to 1 (qtyScaled = 1000), so amount = Box x Rate
+ * using the existing half-up paise rounding.
+ */
+export function evaluatePackedLineItemDraft(draft: {
+  productId: string | null;
+  boxText: string;
+  dim1Text: string;
+  dim2Text: string;
+  rateText: string;
+}): PackedLineCalculationResult {
+  const boxScaled = parseDecimalToScaledInt(draft.boxText, 2, 2);
+  const packDim1 = parsePackingDimension(draft.dim1Text);
+  const packDim2 = parsePackingDimension(draft.dim2Text);
+  const ratePaise = parseDecimalToScaledInt(draft.rateText, 2, 2);
+
+  if (!draft.productId) {
+    return {
+      valid: false,
+      boxScaled: boxScaled ?? 0,
+      packDim1,
+      packDim2,
+      qtyScaled: 1000,
+      ratePaise: ratePaise ?? 0,
+      unitsScaled: 0,
+      amountPaise: 0,
+      error: 'Please select a product.',
+    };
+  }
+  if (boxScaled === null || boxScaled <= 0) {
+    return {
+      valid: false,
+      boxScaled: 0,
+      packDim1,
+      packDim2,
+      qtyScaled: 1000,
+      ratePaise: ratePaise ?? 0,
+      unitsScaled: 0,
+      amountPaise: 0,
+      error: 'Box must be greater than 0.',
+    };
+  }
+  if (packDim1 === null || packDim2 === null) {
+    return {
+      valid: false,
+      boxScaled,
+      packDim1,
+      packDim2,
+      qtyScaled: 1000,
+      ratePaise: ratePaise ?? 0,
+      unitsScaled: 0,
+      amountPaise: 0,
+      error: 'Enter both Packing Size dimensions as positive whole numbers.',
+    };
+  }
+  if (ratePaise === null || ratePaise < 0) {
+    return {
+      valid: false,
+      boxScaled,
+      packDim1,
+      packDim2,
+      qtyScaled: 1000,
+      ratePaise: 0,
+      unitsScaled: 0,
+      amountPaise: 0,
+      error: 'Rate must be 0 or higher (up to 2 decimal places).',
+    };
+  }
+
+  const { unitsScaled, amountPaise } = calculateSalesPurchaseLine({
+    boxScaled,
+    qtyScaled: 1000,
+    ratePaise,
+  });
+
+  return {
+    valid: true,
+    boxScaled,
+    packDim1,
+    packDim2,
+    qtyScaled: 1000,
+    ratePaise,
+    unitsScaled,
+    amountPaise,
+    error: null,
+  };
+}
+
 export function summarizeSalesPurchaseLines(lines: SalesPurchaseLineItem[]): {
   count: number;
   totalUnitsScaled: number;
@@ -198,6 +305,19 @@ export function formatPackQtyDisplay(line: Pick<SalesPurchaseLineItem, 'boxScale
   const boxStr = formatScaledInt(line.boxScaled, 2, 0);
   const qtyStr = formatScaledInt(line.qtyScaled, 3, 1);
   return `${boxStr} x ${qtyStr}`;
+}
+
+export function formatLineBoxDisplay(line: Pick<SalesPurchaseLineItem, 'boxScaled'>): string {
+  return formatScaledInt(line.boxScaled, 2, 0);
+}
+
+export function formatLinePackingSizeDisplay(
+  line: Pick<SalesPurchaseLineItem, 'packDim1' | 'packDim2' | 'qtyScaled'>,
+): string {
+  if (hasValidPackingSize(line)) {
+    return formatPackingSizeLabel(line.packDim1, line.packDim2);
+  }
+  return `Qty ${formatScaledInt(line.qtyScaled, 3, 1)}`;
 }
 
 export function formatTotalUnitsDisplay(unitsScaled: number): string {
@@ -377,6 +497,14 @@ export function saveTransactionVoucher(
     totalAmountPaise,
   };
 
+  const stockCheck = validateStockForVoucherMutation(vouchers, {
+    action: 'save',
+    proposed: voucher,
+  });
+  if (!stockCheck.ok) {
+    return stockCheck;
+  }
+
   const nextList = existing
     ? vouchers.map((v) => (v.id === existing.id ? voucher : v))
     : [...vouchers, voucher];
@@ -394,6 +522,14 @@ export function deleteTransactionVoucher(
       ok: false,
       error: 'Open an existing voucher from List before deleting.',
     };
+  }
+  const stockCheck = validateStockForVoucherMutation(vouchers, {
+    action: 'delete',
+    id,
+    kind,
+  });
+  if (!stockCheck.ok) {
+    return stockCheck;
   }
   return {
     ok: true,

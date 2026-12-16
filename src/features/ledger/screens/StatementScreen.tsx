@@ -14,6 +14,8 @@ import {
   formatSignedBalance,
 } from '../ledgerMath';
 import { useLedgerState } from '../LedgerStateContext';
+import { printHtmlDocument } from '../printPdf';
+import { buildStatementPrintHtml } from '../printTemplates';
 import { LedgerColors, LedgerMetrics } from '../theme';
 import type { CalendarDay, DateRange, StatementTab } from '../types';
 
@@ -269,12 +271,20 @@ export function StatementScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() =>
-              setNotice({
-                title: 'PDF Export',
-                message: 'PDF export is unavailable in this preview.',
-              })
-            }
+            onPress={async () => {
+              if (!statement) return;
+              try {
+                await printHtmlDocument(buildStatementPrintHtml(statement));
+              } catch (err) {
+                setNotice({
+                  title: 'PDF Export',
+                  message:
+                    err instanceof Error
+                      ? err.message
+                      : 'Unable to open PDF/Print sheet on this device.',
+                });
+              }
+            }}
             accessibilityRole="button"
             accessibilityLabel="PDF"
             style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}>

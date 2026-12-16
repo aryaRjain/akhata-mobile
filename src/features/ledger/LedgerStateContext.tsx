@@ -51,7 +51,6 @@ import {
   deleteTransactionVoucher,
   saveTransactionVoucher,
 } from './salesPurchase';
-import { cloneSampleData } from './sampleData';
 import {
   type AppSettingsDraft,
   type AppSettingsState,
@@ -260,20 +259,20 @@ export function LedgerStateProvider({ children }: { children: React.ReactNode })
   );
 
   /**
-   * Reloads demonstration statement voucher rows without wiping saved master edits,
-   * settings, or session transaction vouchers.
+   * Refreshes the in-memory view from the latest persisted snapshot without
+   * injecting any sample transactions.
    */
   const refreshSampleData = useCallback(async () => {
-    const fresh = cloneSampleData();
-    const nextSnap: PersistedAkhataSnapshotV1 = {
-      ...workingSnapshotRef.current,
-      vouchers: fresh.vouchers,
-    };
-    const res = await commitNextSnapshot(nextSnap);
-    if (!res.ok) {
-      setStorageNotice(res.error);
+    const store = storeRef.current;
+    if (!store) return;
+    const hydrated = await store.loadOrSeed();
+    if (!hydrated.ok) {
+      setStorageNotice(hydrated.error);
+      return;
     }
-  }, [commitNextSnapshot]);
+    workingSnapshotRef.current = cloneSnapshot(hydrated.snapshot);
+    applySnapshotToState(hydrated.snapshot);
+  }, [applySnapshotToState]);
 
   const saveAppSettings = useCallback(
     async (draft: AppSettingsDraft): Promise<SaveSettingsOutcome> => {

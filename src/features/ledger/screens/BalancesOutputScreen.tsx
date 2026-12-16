@@ -2,6 +2,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackHandler,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,7 +15,12 @@ import { useLedgerState } from '../LedgerStateContext';
 import { DateRangePickerModal } from '../components/DateRangePickerModal';
 import { FooterActionIcon, FunnelGlyph } from '../components/LedgerIcons';
 import { NoticeModal } from '../components/NoticeModal';
-import { formatDisplayDate, formatIndianAmount } from '../ledgerMath';
+import { formatDisplayDate, formatIndianAmount, formatSignedBalance } from '../ledgerMath';
+import { printHtmlDocument } from '../printPdf';
+import {
+  buildBalancesPrintHtml,
+  computeBalancesGroupSummary,
+} from '../printTemplates';
 import {
   type BalancesSignFilter,
   computeBalancesReport,
@@ -43,6 +49,7 @@ export function BalancesOutputScreen() {
   const [signFilter, setSignFilter] = useState<BalancesSignFilter>('All');
   const [letterFilter, setLetterFilter] = useState<string | null>(null);
   const [dateModalOpen, setDateModalOpen] = useState(false);
+  const [summaryModalOpen, setSummaryModalOpen] = useState(false);
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
 
   const listScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -67,6 +74,10 @@ export function BalancesOutputScreen() {
         setNotice(null);
         return true;
       }
+      if (summaryModalOpen) {
+        setSummaryModalOpen(false);
+        return true;
+      }
       if (dateModalOpen) {
         setDateModalOpen(false);
         return true;
@@ -74,7 +85,7 @@ export function BalancesOutputScreen() {
       return false;
     });
     return () => sub.remove();
-  }, [notice, dateModalOpen]);
+  }, [notice, summaryModalOpen, dateModalOpen]);
 
   const allBalanceRows = useMemo(
     () => computeBalancesReport(accounts, vouchers, balancesDateRange, 'All'),
@@ -338,12 +349,28 @@ export function BalancesOutputScreen() {
 
         <View style={styles.actionBar}>
           <Pressable
-            onPress={() =>
-              setNotice({
-                title: 'PDF Export',
-                message: 'PDF export is unavailable in this preview.',
-              })
-            }
+            onPress={async () => {
+              try {
+                await printHtmlDocument(
+                  buildBalancesPrintHtml({
+                    rows: visibleRows,
+                    summary,
+                    range: balancesDateRange,
+                    groupChip,
+                    signFilter,
+                    query,
+                  }),
+                );
+              } catch (err) {
+                setNotice({
+                  title: 'PDF Export',
+                  message:
+                    err instanceof Error
+                      ? err.message
+                      : 'Unable to open PDF/Print sheet on this device.',
+                });
+              }
+            }}
             accessibilityRole="button"
             accessibilityLabel="PDF"
             style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}>
@@ -352,13 +379,7 @@ export function BalancesOutputScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() =>
-              setNotice({
-                title: 'Summary',
-                message:
-                  'Summary view is unresolved in Phase 1/2 discovery and is unavailable in this preview.',
-              })
-            }
+            onPress={() => setSummaryModalOpen(true)}
             accessibilityRole="button"
             accessibilityLabel="Summary"
             style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}>
@@ -386,6 +407,102 @@ export function BalancesOutputScreen() {
           setDateModalOpen(false);
         }}
       />
+
+      <Modal
+        visible={summaryModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSummaryModalOpen(false)}>
+        <View style={styles.summaryBackdrop}>
+          <View style={styles.summaryCard}>
+            <Text style={styles.summaryTitle}>Balances Summary</Text>
+            <Text style={styles.summarySubtitle}>
+              {formatDisplayDate(balancesDateRange.from)} to{' '}
+              {formatDisplayDate(balancesDateRange.to)} • {summary.count} account(s)
+            </Text>
+
+            <ScrollView style={styles.summaryScroll}>
+              {computeBalancesGroupSummary(visibleRows).map((g) => {
+                const net = formatSignedBalance(g.netPaise);
+                return (
+                  <View key={g.group} style={styles.summaryGroupRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.summaryGroupName}>
+                        {g.group} ({g.count})
+                      </Text>
+                      <Text style={styles.summaryGroupSub}>
+                        Dr ₹ {formatIndianAmount(g.totalDrPaise)} | Cr ₹{' '}
+                        {formatIndianAmount(g.totalCrPaise)}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.summaryNetText,
+                        net.side === 'Dr' ? styles.summaryDr : styles.summaryCr,
+                      ]}>
+                      ₹ {net.formatted} {net.side}
+                    </Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.summaryGrandBox}>
+              <Text style={styles.summaryGrandLine}>
+                Total Dr: ₹ {formatIndianAmount(summary.totalDrPaise)}
+              </Text>
+              <Text style={styles.summaryGrandLine}>
+                Total Cr: ₹ {formatIndianAmount(summary.totalCrPaise)}
+              </Text>
+              {(() => {
+                const netAll = formatSignedBalance(
+                  summary.totalDrPaise - summary.totalCrPaise,
+                );
+                return (
+                  <Text style={styles.summaryGrandNet}>
+                    Net Position: ₹ {netAll.formatted} {netAll.side}
+                  </Text>
+                );
+              })()}
+            </View>
+
+            <View style={styles.summaryActions}>
+              <Pressable
+                onPress={async () => {
+                  try {
+                    await printHtmlDocument(
+                      buildBalancesPrintHtml({
+                        rows: visibleRows,
+                        summary,
+                        range: balancesDateRange,
+                        groupChip,
+                        signFilter,
+                        query,
+                      }),
+                    );
+                  } catch (err) {
+                    setSummaryModalOpen(false);
+                    setNotice({
+                      title: 'PDF Export',
+                      message:
+                        err instanceof Error
+                          ? err.message
+                          : 'Unable to open PDF/Print sheet on this device.',
+                    });
+                  }
+                }}
+                style={styles.summaryPdfBtn}>
+                <Text style={styles.summaryPdfBtnText}>Print / PDF</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setSummaryModalOpen(false)}
+                style={styles.summaryCloseBtn}>
+                <Text style={styles.summaryCloseBtnText}>Close</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <NoticeModal
         visible={notice !== null}
@@ -752,6 +869,108 @@ const styles = StyleSheet.create({
   },
   actionLabel: {
     fontSize: 12,
+    fontWeight: '700',
+    color: LedgerColors.inkPrimary,
+  },
+  summaryBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  summaryCard: {
+    backgroundColor: LedgerColors.canvasSurface,
+    borderRadius: LedgerMetrics.radiusDialog,
+    padding: 16,
+    maxHeight: '82%',
+    gap: 10,
+  },
+  summaryTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: LedgerColors.inkPrimary,
+  },
+  summarySubtitle: {
+    fontSize: 12,
+    color: LedgerColors.inkSecondary,
+  },
+  summaryScroll: {
+    maxHeight: 280,
+  },
+  summaryGroupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: LedgerColors.cardBorder,
+    gap: 8,
+  },
+  summaryGroupName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: LedgerColors.inkPrimary,
+  },
+  summaryGroupSub: {
+    fontSize: 12,
+    color: LedgerColors.inkSecondary,
+    marginTop: 2,
+  },
+  summaryNetText: {
+    fontSize: 13,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  summaryDr: {
+    color: '#2E6B2E',
+  },
+  summaryCr: {
+    color: LedgerColors.error,
+  },
+  summaryGrandBox: {
+    backgroundColor: LedgerColors.totalHighlight,
+    borderRadius: LedgerMetrics.radiusInput,
+    padding: 10,
+    gap: 3,
+  },
+  summaryGrandLine: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: LedgerColors.inkPrimary,
+  },
+  summaryGrandNet: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: LedgerColors.inkPrimary,
+    marginTop: 2,
+  },
+  summaryActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 4,
+  },
+  summaryPdfBtn: {
+    backgroundColor: LedgerColors.action,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  summaryPdfBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: LedgerColors.onAction,
+  },
+  summaryCloseBtn: {
+    backgroundColor: LedgerColors.inputFill,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: LedgerColors.cardBorder,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  summaryCloseBtnText: {
+    fontSize: 14,
     fontWeight: '700',
     color: LedgerColors.inkPrimary,
   },

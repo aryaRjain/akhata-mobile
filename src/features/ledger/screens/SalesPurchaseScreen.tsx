@@ -21,10 +21,14 @@ import { ProductPickerModal } from '../components/ProductPickerModal';
 import { SingleDatePickerModal } from '../components/SingleDatePickerModal';
 import { TransactionListModal } from '../components/TransactionListModal';
 import { useUnsavedNavigationGuard } from '../hooks/useUnsavedNavigationGuard';
+import { hasValidPackingSize } from '../inventory';
 import { formatDisplayDate, getLocalTodayCalendarDay } from '../ledgerMath';
 import { resolveListPickAction } from '../masterData';
+import { printHtmlDocument } from '../printPdf';
+import { buildSalesPurchasePrintHtml } from '../printTemplates';
 import {
-  formatPackQtyDisplay,
+  formatLineBoxDisplay,
+  formatLinePackingSizeDisplay,
   formatPaiseFixed2,
   formatRateDisplay,
   formatScaledInt,
@@ -133,7 +137,8 @@ function emptyLineEditorDraft(): LineItemEditorDraft {
     editingLineId: null,
     product: null,
     boxText: '1',
-    qtyText: '0.0',
+    dim1Text: '',
+    dim2Text: '',
     rateText: '0.0',
   };
 }
@@ -148,7 +153,8 @@ function lineItemToEditorDraft(line: SalesPurchaseLineItem): LineItemEditorDraft
       uom: line.uom,
     },
     boxText: formatScaledInt(line.boxScaled, 2, 0),
-    qtyText: formatScaledInt(line.qtyScaled, 3, 1),
+    dim1Text: hasValidPackingSize(line) ? `${line.packDim1}` : '',
+    dim2Text: hasValidPackingSize(line) ? `${line.packDim2}` : '',
     rateText: formatScaledInt(line.ratePaise, 2, 1),
   };
 }
@@ -405,12 +411,32 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
     });
   };
 
-  const handlePrintPress = () => {
-    setNotice({
-      title: 'Print Preview',
-      message:
-        'Thermal/invoice printing is unavailable in this preview. Saved vouchers stay in memory only.',
-    });
+  const handlePrintPress = async () => {
+    try {
+      const html = buildSalesPurchasePrintHtml({
+        kind,
+        docNumber: draft.docNumber,
+        date: draft.date,
+        partyName: draft.party?.name ?? '',
+        clientDocNo: draft.clientDocNo,
+        clientDocDate: draft.clientDocDate,
+        lines: draft.lines,
+        narration: draft.narration,
+        totalUnitsScaled: summary.totalUnitsScaled,
+        totalAmountPaise: summary.totalAmountPaise,
+        copies: appSettings.invoiceCopies,
+        printer: appSettings.printer,
+      });
+      await printHtmlDocument(html);
+    } catch (err) {
+      setNotice({
+        title: 'Print Preview',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unable to open the print / PDF sheet on this device.',
+      });
+    }
   };
 
   const handleSavePress = async () => {
@@ -658,7 +684,8 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
           <View style={styles.tableFrame}>
             <View style={styles.tableHeader}>
               <Text style={[styles.thText, styles.colProduct]}>Product</Text>
-              <Text style={[styles.thText, styles.colPackQty]}>Pack * Qty</Text>
+              <Text style={[styles.thText, styles.colBox]}>Box</Text>
+              <Text style={[styles.thText, styles.colPacking]}>Packing Size</Text>
               <Text style={[styles.thText, styles.colRate]}>Rate</Text>
               <Text style={[styles.thText, styles.colAmount]}>Amount</Text>
             </View>
@@ -692,8 +719,11 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
                       {line.uom ? ` • ${line.uom}` : ''}
                     </Text>
                   </View>
-                  <Text style={[styles.cellNum, styles.colPackQty]}>
-                    {formatPackQtyDisplay(line)}
+                  <Text style={[styles.cellNum, styles.colBox]}>
+                    {formatLineBoxDisplay(line)}
+                  </Text>
+                  <Text style={[styles.cellNum, styles.colPacking]}>
+                    {formatLinePackingSizeDisplay(line)}
                   </Text>
                   <Text style={[styles.cellNum, styles.colRate]}>
                     {formatRateDisplay(line.ratePaise)}
@@ -846,6 +876,7 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
       <LineItemModal
         visible={lineModalOpen}
         draft={lineDraft}
+        txVouchers={txVouchers}
         onChangeDraft={setLineDraft}
         onOpenProductPicker={() => setProductModalOpen(true)}
         onCancel={() => setLineModalOpen(false)}
@@ -1154,11 +1185,15 @@ const styles = StyleSheet.create({
     color: LedgerColors.onStrong,
   },
   colProduct: {
-    flex: 2,
+    flex: 1.7,
     paddingRight: 6,
   },
-  colPackQty: {
-    width: 68,
+  colBox: {
+    width: 36,
+    textAlign: 'right',
+  },
+  colPacking: {
+    width: 72,
     textAlign: 'right',
   },
   colRate: {

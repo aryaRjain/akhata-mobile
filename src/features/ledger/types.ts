@@ -95,15 +95,18 @@ export interface SalesPurchaseLineItem {
   productName: string;
   shortCode: string;
   uom: string | null;
-  /** Pack multiplier scaled by 100 (e.g. Box 2 -> 200). */
+  /** Pack multiplier / box count scaled by 100 (e.g. Box 2 -> 200). */
   boxScaled: number;
-  /** Quantity per pack scaled by 1000 (e.g. Qty 1.25 -> 1250). */
+  /** Ordered packing size dimensions (positive integers, e.g. 24 x 36). Optional for legacy unsized lines. */
+  packDim1?: number;
+  packDim2?: number;
+  /** Quantity per pack scaled by 1000 (1000 = 1 for sized lines). */
   qtyScaled: number;
   /** Unit rate stored in integer paise (e.g. Rate 12.50 -> 1250). */
   ratePaise: number;
   /** Display units = box * qty scaled by 1000 (rounded half-up). */
   unitsScaled: number;
-  /** Preview rule: Box * Qty * Rate, rounded half-up once per line to paise. */
+  /** Preview rule: Box * Qty * Rate (Box * Rate when Qty = 1), rounded half-up once per line to paise. */
   amountPaise: number;
 }
 
