@@ -218,6 +218,21 @@ export interface StatementComputation {
   closingBalancePaise: number;
 }
 
+export interface FinancialYearBucket {
+  startYear: number;
+  openingBalancesByAccountId: Record<string, number>;
+  openingStockByKey: Record<string, number>;
+  completedTransfers: {
+    balancesFromYear?: number;
+    stockFromYear?: number;
+  };
+  vouchers: VoucherEntry[];
+  txVouchers: SalesPurchaseVoucher[];
+  cashBankVouchers: CashBankVoucher[];
+  jvVouchers: JvVoucher[];
+  uchlakVouchers: UchlakVoucher[];
+}
+
 export interface DemoRuleConfig {
   /**
    * Configurable demonstration assumption:
@@ -229,4 +244,14 @@ export interface DemoRuleConfig {
    * whether `Pending` and `Verified` tabs remain strictly isolated (no cross-tab totals).
    */
   isolateStatusTabs: boolean;
+}
+
+export type SyncStatus = 'offline' | 'synced' | 'pending' | 'needs-attention';
+
+export interface PendingSyncMutation {
+  mutationId: string;
+  baseGeneration: number;
+  kind: string;
+  payload: Record<string, unknown>;
+  createdAt?: string;
 }

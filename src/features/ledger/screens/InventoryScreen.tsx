@@ -24,21 +24,20 @@ import { LedgerColors, LedgerMetrics } from '../theme';
  */
 export function InventoryScreen() {
   const router = useRouter();
-  const { products, txVouchers } = useLedgerState();
+  const { products, txVouchers, openingStockByKey } = useLedgerState();
   const [query, setQuery] = useState('');
 
   const allRows = useMemo(
-    () => computeInventoryRows(products, txVouchers),
-    [products, txVouchers],
+    () => computeInventoryRows(products, txVouchers, openingStockByKey),
+    [products, txVouchers, openingStockByKey],
   );
 
   const visibleRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return allRows;
     return allRows.filter((row) => {
-      const sizeStr = `${row.packDim1} x ${row.packDim2}`;
-      const sizeCompact = `${row.packDim1}x${row.packDim2}`;
-      const hay = `${row.productName} ${row.shortCode} ${sizeStr} ${sizeCompact}`.toLowerCase();
+      const sizeStr = `${row.packDim1}`;
+      const hay = `${row.productName} ${row.shortCode} ${sizeStr}`.toLowerCase();
       return hay.includes(q);
     });
   }, [allRows, query]);
@@ -120,7 +119,7 @@ export function InventoryScreen() {
                     ) : null}
                   </View>
                   <Text style={[styles.cellText, styles.colSize]}>
-                    {formatPackingSizeLabel(row.packDim1, row.packDim2)}
+                    {formatPackingSizeLabel(row.packDim1)}
                   </Text>
                   <Text
                     style={[

@@ -190,3 +190,31 @@ The standalone app now displays **Akhata**. Use the current colors in `src/featu
 - **Reports → Inventory (`src/app/reports/inventory.tsx` & `InventoryScreen.tsx`):** Added `Inventory` to `Reports` with `Product | Packing Size | Available Boxes` columns, keyed internally by `(productId, packDim1, packDim2)` so product renames preserve stock.
 - **Stock Movements & Enforcement (`src/features/ledger/inventory.ts`):** Purchases increase stock and Sales decrease stock once per saved voucher (`Non Verified` and `Verified` both counted once; editing replaces prior movement; deleting reverses movement). Sales or Purchase edits/deletions that would leave any `(productId, dim1, dim2)` below `0` are blocked atomically with `"insufficient stock available"` and a single `OK` button, keeping the draft/voucher intact. Legacy unsized lines and product opening balances without a valid size are excluded from active inventory while preserving historical invoice amounts.
 - **Verification:** `npm run typecheck`, `npm run lint`, `npm test` (`53/53` tests across `23` suites, including `inventory.test.ts`), and `npx expo export --platform web` passed.
+
+---
+
+## Financial Years (Settings, Year-End Transfers & Deletion Rules)
+
+- **Financial Years Section (`SettingsScreen.tsx`):** Added a dedicated Financial Years card showing the active April–March year (`FY YYYY-YY`), year switcher chips, **Create New Financial Year** (creates the next year or opens it if already present), **Transfer Balances** (`source → destination`), **Transfer Stock Inventory** (`source → destination`), and **Delete Old Financial Year** (past years only).
+- **Per-Year Isolation & Shared Masters (`financialYears.ts`, `storage.ts`, `LedgerStateContext.tsx`):**
+  - Each year stores its own `openingBalancesByAccountId`, `openingStockByKey`, `completedTransfers`, and all 6 voucher collections (`vouchers`, `txVouchers`, `cashBankVouchers`, `jvVouchers`, `uchlakVouchers`). Account and Product identities remain shared across years.
+  - Voucher dates are validated against the active year (`[startYear-04-01, (startYear+1)-03-31]`). `migrateSnapshotToFinancialYears` groups legacy dated vouchers into their April–March year and applies existing opening figures once idempotently.
+- **Transfer Rules:**
+  - **Transfer Balances:** Computes each party's closing balance as of 31 March using the statement closing formula (`opening + periodDr - periodCr`) across all projected voucher types (`Sales`, `Purchase`, `Receipt`, `Payment`, `JV`, `Uchlak`, and base `vouchers`, counting both `Non Verified`/`Pending` and `Verified`), reconciles totals, and writes `openingBalancesByAccountId` into the receiving year.
+  - **Transfer Stock Inventory:** Copies closing boxes per `(productId, dim1, dim2)` (keeping `24 × 36` and `36 × 24` separate) into the receiving year's `openingStockByKey`. Both `InventoryScreen` and `LineItemModal` (Sales & Purchase selectors) include `openingStockByKey`.
+  - Transfers are stored in the receiving year, run once per `(source, destination, type)`, and survive old-voucher or whole-year deletion.
+- **Deletion Rules:**
+  - Individual `Sales`, `Purchase`, `Receipt`, and `Payment` deletions in an old year preserve completed transfers in the receiving year.
+  - **Delete Old Financial Year** is restricted to past years, displays a pre-delete summary (exact year, status of both transfers, voucher count across all 6 types, and explicit warnings for any incomplete transfer), leaves everything intact on Cancel, and removes the year and all its vouchers/openings/reports on Confirm while preserving shared parties/products and receiving-year openings.
+- **Verification:** `npm run typecheck`, `npm run lint`, `npm test` (`55/55` tests across `24` suites, including `financialYears.test.ts`), and `npx expo export --platform web` passed.
+
+---
+
+## Connection Profiles (Unified Server & Business DB, Real-Time Two-Way Sync)
+
+- **Unified Business DB & Addressing (`server/package.json`, `server/src/server.mjs`):** `localhost`, the laptop's LAN IP (`HOST=0.0.0.0 PORT=4000`), and the office static IP (`HOST=0.0.0.0 PORT=4430` / HTTPS proxy) all reach the same server and the exact same business database (`server/data/akhata-server-db.json` by default). Disposable databases (`os.tmpdir()`) are used only in automated tests.
+- **Business-Scoped Local Cache & Auth (`connectionProfiles.ts`, `authSessionStorage.ts`, `LedgerStateContext.tsx`):**
+  - `getScopedStoreKey(_profile, _serverUrl, businessId)` keys the local store strictly by `businessId` (`akhata.store.v3::biz::<businessId>`), so switching between `localhost`, LAN IP, or the office static IP never forks or creates a second business/database.
+  - Switching connection profiles or server addresses keeps the active auth session signed in, updates `session.serverUrl`, closes the old real-time SSE stream, reconnects SSE to the selected address, and syncs with the server.
+- **Settings UI (`SettingsScreen.tsx`):** Shows active profile and server address, profile switcher pills (`Local Testing` / `Office Server`) with unsaved-draft protection, URL input, **Save Address**, **Test Connection**, and **Business & Sync** (`Register Owner`, `Sign In`, `Sync Now`, `Sign Out`, and owner-only **Reset business data**).
+- **Verification:** `npm run typecheck`, `npm run lint` (0 errors, 0 warnings), `npm test` (`58/58` tests across `25` suites, including two-way real-time SSE sync across two independently signed-in clients on different addresses), and `npx expo export --platform web` passed.

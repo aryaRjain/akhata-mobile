@@ -34,6 +34,7 @@ interface LineItemModalProps {
   visible: boolean;
   draft: LineItemEditorDraft;
   txVouchers: SalesPurchaseVoucher[];
+  openingStockByKey?: Record<string, number>;
   onChangeDraft: (next: LineItemEditorDraft) => void;
   onOpenProductPicker: () => void;
   onCancel: () => void;
@@ -43,13 +44,15 @@ interface LineItemModalProps {
 
 /**
  * M-06 Line-Item Entry Modal + Numeric Calculator Keypad for SALES (S-07) & PURCHASE (S-08).
- * Fields: Box | Packing Size (dim1 x dim2) | Rate.
- * Internal Qty is fixed to 1, so Amount = Box x Rate (half-up rounded to paise).
+ * Fields: Box / Bag | Packing Size × Unit | Rate.
+ * Amount = Box / Bag × Unit × Rate (half-up rounded once per line to paise).
+ * Packing Size identifies stock only and does not enter the price calculation.
  */
 export function LineItemModal({
   visible,
   draft,
   txVouchers,
+  openingStockByKey = {},
   onChangeDraft,
   onOpenProductPicker,
   onCancel,
@@ -67,6 +70,7 @@ export function LineItemModal({
         <LineItemModalContent
           draft={draft}
           txVouchers={txVouchers}
+          openingStockByKey={openingStockByKey}
           onChangeDraft={onChangeDraft}
           onOpenProductPicker={onOpenProductPicker}
           onCancel={onCancel}
@@ -103,9 +107,9 @@ function defaultValueForField(field: LineNumericField): string {
 }
 
 function fieldDisplayLabel(field: LineNumericField): string {
-  if (field === 'box') return 'Box';
-  if (field === 'dim1') return 'Size 1';
-  if (field === 'dim2') return 'Size 2';
+  if (field === 'box') return 'Box / Bag';
+  if (field === 'dim1') return 'Packing Size';
+  if (field === 'dim2') return 'Unit';
   return 'Rate';
 }
 
@@ -117,6 +121,7 @@ function maxDecimalsForField(field: LineNumericField): number {
 function LineItemModalContent({
   draft,
   txVouchers,
+  openingStockByKey = {},
   onChangeDraft,
   onOpenProductPicker,
   onCancel,
@@ -145,9 +150,9 @@ function LineItemModalContent({
         txVouchers,
         draft.product?.id ?? null,
         draft.dim1Text,
-        draft.dim2Text,
+        openingStockByKey,
       ),
-    [txVouchers, draft.product, draft.dim1Text, draft.dim2Text],
+    [txVouchers, draft.product, draft.dim1Text, openingStockByKey],
   );
 
   const focusField = (nextField: LineNumericField) => {
@@ -244,7 +249,7 @@ function LineItemModalContent({
   const handleDone = () => {
     if (activeField === 'dim1') {
       if (parsePackingDimension(draft.dim1Text) === null) {
-        setValidationError('Enter a positive whole number for the first Packing Size.');
+        setValidationError('Enter a positive whole number for Packing Size.');
         return;
       }
       focusField('dim2');
@@ -252,7 +257,7 @@ function LineItemModalContent({
     }
     if (activeField === 'dim2') {
       if (parsePackingDimension(draft.dim2Text) === null) {
-        setValidationError('Enter a positive whole number for the second Packing Size.');
+        setValidationError('Enter a positive whole number for Unit.');
         return;
       }
       focusField('rate');
@@ -272,7 +277,7 @@ function LineItemModalContent({
     }
     if (activeField === 'dim2') {
       if (parsePackingDimension(draft.dim2Text) === null) {
-        setValidationError('Enter a positive whole number for the second Packing Size.');
+        setValidationError('Enter a positive whole number for Unit.');
         return;
       }
       focusField('rate');
@@ -352,59 +357,64 @@ function LineItemModalContent({
             <Text style={styles.productChevron}>›</Text>
           </Pressable>
 
-          {/* Box | Packing Size | Rate Selector Row */}
+          {/* Box / Bag | Packing Size × Unit | Rate Selector Row */}
           <View style={styles.fieldsRow}>
             <Pressable
               onPress={() => focusField('box')}
               accessibilityRole="button"
-              accessibilityLabel="Box"
+              accessibilityLabel="Box / Bag"
               style={[
                 styles.fieldCard,
                 styles.boxCard,
                 activeField === 'box' && styles.fieldCardActive,
               ]}>
-              <Text style={styles.fieldLabel}>Box</Text>
+              <Text style={styles.fieldLabel}>Box / Bag</Text>
               <Text style={styles.fieldValue} numberOfLines={1}>
                 {draft.boxText || '0'}
               </Text>
             </Pressable>
 
             <View style={[styles.fieldCard, styles.packingCard]}>
-              <Text style={styles.fieldLabel}>Packing Size</Text>
               <View style={styles.packingInputsRow}>
-                <Pressable
-                  onPress={() => focusField('dim1')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Packing Size first dimension"
-                  style={[
-                    styles.dimBox,
-                    activeField === 'dim1' && styles.dimBoxActive,
-                  ]}>
-                  <Text
-                    style={
-                      draft.dim1Text ? styles.dimBoxText : styles.dimBoxPlaceholder
-                    }
-                    numberOfLines={1}>
-                    {draft.dim1Text || '___'}
-                  </Text>
-                </Pressable>
+                <View style={styles.dimCol}>
+                  <Text style={styles.fieldLabel}>Packing Size</Text>
+                  <Pressable
+                    onPress={() => focusField('dim1')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Packing Size"
+                    style={[
+                      styles.dimBox,
+                      activeField === 'dim1' && styles.dimBoxActive,
+                    ]}>
+                    <Text
+                      style={
+                        draft.dim1Text ? styles.dimBoxText : styles.dimBoxPlaceholder
+                      }
+                      numberOfLines={1}>
+                      {draft.dim1Text || '___'}
+                    </Text>
+                  </Pressable>
+                </View>
                 <Text style={styles.packingMultiply}>×</Text>
-                <Pressable
-                  onPress={() => focusField('dim2')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Packing Size second dimension"
-                  style={[
-                    styles.dimBox,
-                    activeField === 'dim2' && styles.dimBoxActive,
-                  ]}>
-                  <Text
-                    style={
-                      draft.dim2Text ? styles.dimBoxText : styles.dimBoxPlaceholder
-                    }
-                    numberOfLines={1}>
-                    {draft.dim2Text || '___'}
-                  </Text>
-                </Pressable>
+                <View style={styles.dimCol}>
+                  <Text style={styles.fieldLabel}>Unit</Text>
+                  <Pressable
+                    onPress={() => focusField('dim2')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Unit"
+                    style={[
+                      styles.dimBox,
+                      activeField === 'dim2' && styles.dimBoxActive,
+                    ]}>
+                    <Text
+                      style={
+                        draft.dim2Text ? styles.dimBoxText : styles.dimBoxPlaceholder
+                      }
+                      numberOfLines={1}>
+                      {draft.dim2Text || '___'}
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
 
@@ -448,7 +458,7 @@ function LineItemModalContent({
           </View>
 
           <Text style={styles.assumptionNote}>
-            Amount = Box × Rate (Qty = 1), rounded half-up per line.
+            Amount = Box / Bag × Unit × Rate, rounded half-up per line.
           </Text>
 
           {validationError ? (
@@ -654,10 +664,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginTop: 2,
+  },
+  dimCol: {
+    flex: 1,
+    gap: 2,
+    alignItems: 'center',
   },
   dimBox: {
-    flex: 1,
+    width: '100%',
     minHeight: 28,
     borderRadius: 6,
     borderWidth: 1,

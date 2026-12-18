@@ -24,7 +24,8 @@ import { NoticeModal } from '../components/NoticeModal';
 import { SingleDatePickerModal } from '../components/SingleDatePickerModal';
 import { TransactionListModal } from '../components/TransactionListModal';
 import { useUnsavedNavigationGuard } from '../hooks/useUnsavedNavigationGuard';
-import { formatDisplayDate, getLocalTodayCalendarDay } from '../ledgerMath';
+import { getDefaultDateForFinancialYear } from '../financialYears';
+import { formatDisplayDate } from '../ledgerMath';
 import { resolveListPickAction } from '../masterData';
 import { summarizeCashBankLines } from '../receiptPayment';
 import { formatPaiseFixed2, formatScaledInt } from '../salesPurchase';
@@ -156,6 +157,7 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
   const returnTarget = kind === 'Receipt' ? 'receipts' : 'payments';
 
   const {
+    activeFinancialYear,
     accounts,
     vouchers,
     cashBankVouchers,
@@ -165,7 +167,10 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
     deleteCashBank,
   } = useLedgerState();
 
-  const initialToday = useMemo(() => getLocalTodayCalendarDay(), []);
+  const initialToday = useMemo(
+    () => getDefaultDateForFinancialYear(activeFinancialYear),
+    [activeFinancialYear],
+  );
   const [draft, setDraft] = useState<CashBankDraftState>(() =>
     emptyCashBankDraft(initialToday),
   );
@@ -281,11 +286,11 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
   });
 
   const applyNewDraft = useCallback(() => {
-    const clean = emptyCashBankDraft(getLocalTodayCalendarDay());
+    const clean = emptyCashBankDraft(getDefaultDateForFinancialYear(activeFinancialYear));
     setDraft(clean);
     setBaseline(clean);
     setStatusBanner(null);
-  }, []);
+  }, [activeFinancialYear]);
 
   const applyLoadedVoucher = useCallback(
     (voucher: CashBankVoucher) => {
@@ -518,21 +523,15 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
             </View>
           </View>
 
-          {/* Account | Amount Table */}
-          <View style={styles.tableFrame}>
-            <View style={styles.tableHeader}>
-              <Text style={[styles.thText, styles.colAccount]}>Account</Text>
-              <Text style={[styles.thText, styles.colAmount]}>Amount</Text>
-            </View>
-
-            {draft.lines.length === 0 ? (
-              <View style={styles.emptyTableBox}>
-                <Text style={styles.emptyTableText}>
-                  Tap + below to add account entries.
-                </Text>
+          {/* Account | Amount Table (hidden when empty) */}
+          {draft.lines.length > 0 ? (
+            <View style={styles.tableFrame}>
+              <View style={styles.tableHeader}>
+                <Text style={[styles.thText, styles.colAccount]}>Account</Text>
+                <Text style={[styles.thText, styles.colAmount]}>Amount</Text>
               </View>
-            ) : (
-              draft.lines.map((line, idx) => (
+
+              {draft.lines.map((line, idx) => (
                 <Pressable
                   key={line.id}
                   onPress={() => handleOpenEditLine(line)}
@@ -550,9 +549,9 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
                     ₹ {formatPaiseFixed2(line.amountPaise)}
                   </Text>
                 </Pressable>
-              ))
-            )}
-          </View>
+              ))}
+            </View>
+          ) : null}
 
           {/* Narration */}
           <Text style={styles.narrationLabel}>Narration</Text>

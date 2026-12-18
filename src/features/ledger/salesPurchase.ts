@@ -195,9 +195,10 @@ export interface PackedLineCalculationResult {
 }
 
 /**
- * Evaluates a Box | Packing Size (dim1 x dim2) | Rate line item.
- * Internal Qty is fixed to 1 (qtyScaled = 1000), so amount = Box x Rate
- * using the existing half-up paise rounding.
+ * Evaluates a Box / Bag | Packing Size × Unit | Rate line item.
+ * - Packing Size (`packDim1`) identifies stock only and does not enter pricing.
+ * - Unit (`packDim2`) is the number of units per box or bag.
+ * - Amount = Box / Bag × Unit × Rate, rounded half-up once per line to integer paise.
  */
 export function evaluatePackedLineItemDraft(draft: {
   productId: string | null;
@@ -217,7 +218,7 @@ export function evaluatePackedLineItemDraft(draft: {
       boxScaled: boxScaled ?? 0,
       packDim1,
       packDim2,
-      qtyScaled: 1000,
+      qtyScaled: packDim2 !== null ? packDim2 * 1000 : 0,
       ratePaise: ratePaise ?? 0,
       unitsScaled: 0,
       amountPaise: 0,
@@ -230,24 +231,37 @@ export function evaluatePackedLineItemDraft(draft: {
       boxScaled: 0,
       packDim1,
       packDim2,
-      qtyScaled: 1000,
+      qtyScaled: packDim2 !== null ? packDim2 * 1000 : 0,
       ratePaise: ratePaise ?? 0,
       unitsScaled: 0,
       amountPaise: 0,
-      error: 'Box must be greater than 0.',
+      error: 'Box / Bag must be greater than 0.',
     };
   }
-  if (packDim1 === null || packDim2 === null) {
+  if (packDim1 === null) {
     return {
       valid: false,
       boxScaled,
       packDim1,
       packDim2,
-      qtyScaled: 1000,
+      qtyScaled: packDim2 !== null ? packDim2 * 1000 : 0,
       ratePaise: ratePaise ?? 0,
       unitsScaled: 0,
       amountPaise: 0,
-      error: 'Enter both Packing Size dimensions as positive whole numbers.',
+      error: 'Enter Packing Size as a positive whole number.',
+    };
+  }
+  if (packDim2 === null) {
+    return {
+      valid: false,
+      boxScaled,
+      packDim1,
+      packDim2,
+      qtyScaled: 0,
+      ratePaise: ratePaise ?? 0,
+      unitsScaled: 0,
+      amountPaise: 0,
+      error: 'Enter Unit as a positive whole number.',
     };
   }
   if (ratePaise === null || ratePaise < 0) {
@@ -256,7 +270,7 @@ export function evaluatePackedLineItemDraft(draft: {
       boxScaled,
       packDim1,
       packDim2,
-      qtyScaled: 1000,
+      qtyScaled: packDim2 * 1000,
       ratePaise: 0,
       unitsScaled: 0,
       amountPaise: 0,
@@ -264,9 +278,10 @@ export function evaluatePackedLineItemDraft(draft: {
     };
   }
 
+  const qtyScaled = packDim2 * 1000;
   const { unitsScaled, amountPaise } = calculateSalesPurchaseLine({
     boxScaled,
-    qtyScaled: 1000,
+    qtyScaled,
     ratePaise,
   });
 
@@ -275,7 +290,7 @@ export function evaluatePackedLineItemDraft(draft: {
     boxScaled,
     packDim1,
     packDim2,
-    qtyScaled: 1000,
+    qtyScaled,
     ratePaise,
     unitsScaled,
     amountPaise,
@@ -456,6 +471,7 @@ function nextVoucherId(vouchers: SalesPurchaseVoucher[], kind: TransactionVouche
 export function saveTransactionVoucher(
   vouchers: SalesPurchaseVoucher[],
   draft: SaveTransactionDraftInput,
+  openingStockByKey: Record<string, number> = {},
 ): SaveTransactionOutcome {
   if (!draft.party) {
     return {
@@ -497,10 +513,14 @@ export function saveTransactionVoucher(
     totalAmountPaise,
   };
 
-  const stockCheck = validateStockForVoucherMutation(vouchers, {
-    action: 'save',
-    proposed: voucher,
-  });
+  const stockCheck = validateStockForVoucherMutation(
+    vouchers,
+    {
+      action: 'save',
+      proposed: voucher,
+    },
+    openingStockByKey,
+  );
   if (!stockCheck.ok) {
     return stockCheck;
   }
@@ -516,6 +536,7 @@ export function deleteTransactionVoucher(
   vouchers: SalesPurchaseVoucher[],
   id: string | null,
   kind: TransactionVoucherKind,
+  openingStockByKey: Record<string, number> = {},
 ): DeleteTransactionOutcome {
   if (!id || !vouchers.some((v) => v.id === id && v.kind === kind)) {
     return {
@@ -523,11 +544,15 @@ export function deleteTransactionVoucher(
       error: 'Open an existing voucher from List before deleting.',
     };
   }
-  const stockCheck = validateStockForVoucherMutation(vouchers, {
-    action: 'delete',
-    id,
-    kind,
-  });
+  const stockCheck = validateStockForVoucherMutation(
+    vouchers,
+    {
+      action: 'delete',
+      id,
+      kind,
+    },
+    openingStockByKey,
+  );
   if (!stockCheck.ok) {
     return stockCheck;
   }

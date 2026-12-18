@@ -12,15 +12,13 @@ export interface InventoryRow {
   shortCode: string;
   uom: string | null;
   packDim1: number;
-  packDim2: number;
   availableBoxesScaled: number;
   availableBoxes: number;
 }
 
 /**
- * Parses a packing size dimension input string into a positive whole integer.
- * Leading zeros are normalized (e.g., "024" -> 24).
- * Accepts 1..6+ digit positive integers; rejects empty, zero, decimals, or non-digits.
+ * Parses a packing size / unit integer input string into a positive whole integer.
+ * Leading zeros are normalized (e.g., "040" -> 40).
  */
 export function parsePackingDimension(raw: string): number | null {
   const trimmed = raw.trim();
@@ -35,49 +33,104 @@ export function parsePackingDimension(raw: string): number | null {
 }
 
 export function hasValidPackingSize(
-  line: Pick<SalesPurchaseLineItem, 'packDim1' | 'packDim2'>,
-): line is { packDim1: number; packDim2: number } {
+  line: Pick<SalesPurchaseLineItem, 'packDim1'>,
+): line is { packDim1: number } {
   return (
     typeof line.packDim1 === 'number' &&
     Number.isInteger(line.packDim1) &&
-    line.packDim1 > 0 &&
-    typeof line.packDim2 === 'number' &&
-    Number.isInteger(line.packDim2) &&
-    line.packDim2 > 0
+    line.packDim1 > 0
   );
 }
 
 export function makeInventoryKey(
   productId: string,
   packDim1: number,
-  packDim2: number,
 ): string {
-  return `${productId}::${packDim1}x${packDim2}`;
+  return `${productId}::${packDim1}`;
 }
 
 export function formatPackingSizeLabel(
   packDim1: number,
-  packDim2: number,
+  packDim2?: number,
 ): string {
-  return `${packDim1} × ${packDim2}`;
+  if (typeof packDim2 === 'number' && Number.isInteger(packDim2) && packDim2 > 0) {
+    return `${packDim1} × ${packDim2}`;
+  }
+  return `${packDim1}`;
 }
 
 /**
- * Builds a map of inventory stock (in boxScaled = boxes * 100) keyed by
- * (productId, packDim1, packDim2) from committed Sales & Purchase vouchers.
+ * Parses both current (`productId::40`) and legacy two-part (`productId::40x12`)
+ * inventory keys, extracting the left-hand Packing Size (`packDim1`).
+ */
+export function parseInventoryKey(
+  key: string,
+): { productId: string; packDim1: number } | null {
+  const sepIdx = key.lastIndexOf('::');
+  if (sepIdx <= 0) return null;
+  const productId = key.slice(0, sepIdx);
+  const sizePart = key.slice(sepIdx + 2);
+  const match = /^(\d+)(?:x(\d+))?$/.exec(sizePart);
+  if (!match) return null;
+  const packDim1 = Number.parseInt(match[1], 10);
+  if (!Number.isInteger(packDim1) || packDim1 <= 0) {
+    return null;
+  }
+  return { productId, packDim1 };
+}
+
+/**
+ * Migrates legacy two-part opening stock entries (`productId::dim1xdim2`) into
+ * single-dimension Packing Size entries (`productId::dim1`), combining counts
+ * that share the same product and left-hand size. Safe to rerun idempotently.
+ */
+export function migrateOpeningStockKeys(
+  openingStockByKey: Record<string, number> = {},
+): Record<string, number> {
+  const merged: Record<string, number> = {};
+  for (const [key, rawBoxesScaled] of Object.entries(openingStockByKey)) {
+    const parsed = parseInventoryKey(key);
+    if (!parsed) continue;
+    const boxesScaled = Math.round(rawBoxesScaled);
+    if (boxesScaled === 0) continue;
+    const normKey = makeInventoryKey(parsed.productId, parsed.packDim1);
+    merged[normKey] = (merged[normKey] ?? 0) + boxesScaled;
+  }
+  return merged;
+}
+
+/**
+ * Builds a map of inventory stock (in boxScaled = boxes/bags * 100) keyed by
+ * (productId, packDim1) from optional opening stock plus committed Sales & Purchase vouchers.
  *
  * Rules:
+ * - Only the left-hand Packing Size (`packDim1`) identifies stock; Unit (`packDim2`) is ignored.
  * - Both Non Verified and Verified saved vouchers count once.
  * - Purchase increases stock; Sale decreases stock.
- * - Legacy unsized lines and product openingBalance without a valid size are excluded.
  */
 export function buildInventoryStockMap(
   txVouchers: SalesPurchaseVoucher[],
-): Map<string, { productId: string; packDim1: number; packDim2: number; boxesScaled: number }> {
+  openingStockByKey: Record<string, number> = {},
+): Map<string, { productId: string; packDim1: number; boxesScaled: number }> {
   const map = new Map<
     string,
-    { productId: string; packDim1: number; packDim2: number; boxesScaled: number }
+    { productId: string; packDim1: number; boxesScaled: number }
   >();
+
+  for (const [key, rawBoxesScaled] of Object.entries(openingStockByKey)) {
+    const parsed = parseInventoryKey(key);
+    if (!parsed) continue;
+    const boxesScaled = Math.round(rawBoxesScaled);
+    if (boxesScaled === 0) continue;
+    const normKey = makeInventoryKey(parsed.productId, parsed.packDim1);
+    const existing = map.get(normKey) ?? {
+      productId: parsed.productId,
+      packDim1: parsed.packDim1,
+      boxesScaled: 0,
+    };
+    existing.boxesScaled += boxesScaled;
+    map.set(normKey, existing);
+  }
 
   for (const voucher of txVouchers) {
     const sign = voucher.kind === 'Purchase' ? 1 : -1;
@@ -85,11 +138,10 @@ export function buildInventoryStockMap(
       if (!hasValidPackingSize(line)) {
         continue;
       }
-      const key = makeInventoryKey(line.productId, line.packDim1, line.packDim2);
+      const key = makeInventoryKey(line.productId, line.packDim1);
       const existing = map.get(key) ?? {
         productId: line.productId,
         packDim1: line.packDim1,
-        packDim2: line.packDim2,
         boxesScaled: 0,
       };
       existing.boxesScaled += sign * Math.round(line.boxScaled);
@@ -101,22 +153,39 @@ export function buildInventoryStockMap(
 }
 
 /**
- * Returns the currently available boxes for a product + ordered packing size
- * from saved vouchers, or null if product/dimensions are incomplete or invalid.
+ * Exports closing stock boxesScaled per (productId, packDim1) for year-end transfer.
+ */
+export function buildOpeningStockTransferMap(
+  txVouchers: SalesPurchaseVoucher[],
+  openingStockByKey: Record<string, number> = {},
+): Record<string, number> {
+  const map = buildInventoryStockMap(txVouchers, openingStockByKey);
+  const out: Record<string, number> = {};
+  for (const [key, entry] of map.entries()) {
+    if (entry.boxesScaled > 0) {
+      out[key] = entry.boxesScaled;
+    }
+  }
+  return out;
+}
+
+/**
+ * Returns the currently available boxes/bags for a product + Packing Size
+ * from opening stock and saved vouchers, or null if product or Packing Size is incomplete.
+ * Does NOT require Unit (`dim2`) so users see stock immediately after entering Packing Size.
  */
 export function getAvailableBoxesForProductSize(
   txVouchers: SalesPurchaseVoucher[],
   productId: string | null,
   dim1Text: string,
-  dim2Text: string,
+  openingStockByKey: Record<string, number> = {},
 ): number | null {
   if (!productId) return null;
   const dim1 = parsePackingDimension(dim1Text);
-  const dim2 = parsePackingDimension(dim2Text);
-  if (dim1 === null || dim2 === null) return null;
+  if (dim1 === null) return null;
 
-  const key = makeInventoryKey(productId, dim1, dim2);
-  const map = buildInventoryStockMap(txVouchers);
+  const key = makeInventoryKey(productId, dim1);
+  const map = buildInventoryStockMap(txVouchers, openingStockByKey);
   const entry = map.get(key);
   if (!entry) return 0;
   return entry.boxesScaled / 100;
@@ -124,15 +193,16 @@ export function getAvailableBoxesForProductSize(
 
 /**
  * Computes active inventory rows for Reports -> Inventory.
- * Keyed internally by (productId, packDim1, packDim2) and displays the
+ * Keyed internally by (productId, packDim1) and displays the
  * current product name from `products` so renames preserve stock.
  */
 export function computeInventoryRows(
   products: ProductRecord[],
   txVouchers: SalesPurchaseVoucher[],
+  openingStockByKey: Record<string, number> = {},
 ): InventoryRow[] {
   const productById = new Map(products.map((p) => [p.id, p]));
-  const map = buildInventoryStockMap(txVouchers);
+  const map = buildInventoryStockMap(txVouchers, openingStockByKey);
   const rows: InventoryRow[] = [];
 
   for (const [key, entry] of map.entries()) {
@@ -144,7 +214,6 @@ export function computeInventoryRows(
       shortCode: product?.shortCode ?? '',
       uom: product?.uom ?? null,
       packDim1: entry.packDim1,
-      packDim2: entry.packDim2,
       availableBoxesScaled: entry.boxesScaled,
       availableBoxes: entry.boxesScaled / 100,
     });
@@ -153,43 +222,36 @@ export function computeInventoryRows(
   return rows.sort((a, b) => {
     const nameCmp = a.productName.localeCompare(b.productName);
     if (nameCmp !== 0) return nameCmp;
-    if (a.packDim1 !== b.packDim1) return a.packDim1 - b.packDim1;
-    return a.packDim2 - b.packDim2;
+    return a.packDim1 - b.packDim1;
   });
 }
 
-export const INSUFFICIENT_STOCK_MESSAGE = 'insufficient stock available';
+export const INSUFFICIENT_STOCK_MESSAGE = 'Insufficient stock available';
 
 /**
  * Validates that saving or deleting a Sales/Purchase voucher will not cause
- * any (productId, packDim1, packDim2) stock balance to fall below zero.
- *
- * - On Sale save: credits back the previous saved movement if editing, then
- *   applies all lines in the proposed sale combined by (productId, dim1, dim2).
- * - On Purchase save/edit or delete: verifies reducing/removing/re-sizing a
- *   purchase does not leave any affected size negative.
+ * any (productId, packDim1) stock balance to fall below zero.
  */
 export function validateStockForVoucherMutation(
   committedVouchers: SalesPurchaseVoucher[],
   mutation:
     | { action: 'save'; proposed: SalesPurchaseVoucher }
     | { action: 'delete'; id: string; kind: TransactionVoucherKind },
+  openingStockByKey: Record<string, number> = {},
 ): { ok: true } | { ok: false; error: string } {
-  const stockMap = buildInventoryStockMap(committedVouchers);
+  const stockMap = buildInventoryStockMap(committedVouchers, openingStockByKey);
   const touchedKeys = new Set<string>();
 
   const adjust = (
     productId: string,
     packDim1: number,
-    packDim2: number,
     deltaScaled: number,
   ) => {
-    const key = makeInventoryKey(productId, packDim1, packDim2);
+    const key = makeInventoryKey(productId, packDim1);
     touchedKeys.add(key);
     const existing = stockMap.get(key) ?? {
       productId,
       packDim1,
-      packDim2,
       boxesScaled: 0,
     };
     existing.boxesScaled += deltaScaled;
@@ -209,7 +271,6 @@ export function validateStockForVoucherMutation(
       adjust(
         line.productId,
         line.packDim1,
-        line.packDim2,
         reverseSign * Math.round(line.boxScaled),
       );
     }
@@ -225,7 +286,6 @@ export function validateStockForVoucherMutation(
         adjust(
           line.productId,
           line.packDim1,
-          line.packDim2,
           reverseSign * Math.round(line.boxScaled),
         );
       }
@@ -237,7 +297,6 @@ export function validateStockForVoucherMutation(
       adjust(
         line.productId,
         line.packDim1,
-        line.packDim2,
         applySign * Math.round(line.boxScaled),
       );
     }

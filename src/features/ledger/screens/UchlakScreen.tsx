@@ -28,7 +28,7 @@ import { NoticeModal } from '../components/NoticeModal';
 import { SingleDatePickerModal } from '../components/SingleDatePickerModal';
 import { useUnsavedNavigationGuard } from '../hooks/useUnsavedNavigationGuard';
 import { summarizeUchlakTabLines } from '../jvUchlak';
-import { getLocalTodayCalendarDay } from '../ledgerMath';
+import { getDefaultDateForFinancialYear } from '../financialYears';
 import { formatPaiseFixed2, formatScaledInt } from '../salesPurchase';
 import { LedgerColors, LedgerMetrics } from '../theme';
 import type {
@@ -148,6 +148,7 @@ export function UchlakScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const {
+    activeFinancialYear,
     accounts,
     vouchers,
     pendingAccountReturn,
@@ -155,7 +156,10 @@ export function UchlakScreen() {
     saveUchlak,
   } = useLedgerState();
 
-  const initialToday = useMemo(() => getLocalTodayCalendarDay(), []);
+  const initialToday = useMemo(
+    () => getDefaultDateForFinancialYear(activeFinancialYear),
+    [activeFinancialYear],
+  );
   const [draft, setDraft] = useState<UchlakDraftState>(() => emptyUchlakDraft(initialToday));
   const [baseline, setBaseline] = useState<UchlakDraftState>(() =>
     emptyUchlakDraft(initialToday),
@@ -422,21 +426,15 @@ export function UchlakScreen() {
             })}
           </View>
 
-          {/* Account | Jama (or Udhar) Table */}
-          <View style={styles.tableFrame}>
-            <View style={styles.tableHeader}>
-              <Text style={[styles.thText, styles.colAccount]}>Account</Text>
-              <Text style={[styles.thText, styles.colAmount]}>{activeTab}</Text>
-            </View>
-
-            {activeLines.length === 0 ? (
-              <View style={styles.emptyTableBox}>
-                <Text style={styles.emptyTableText}>
-                  Tap + below to add {activeTab} entries.
-                </Text>
+          {/* Account | Jama (or Udhar) Table (hidden when empty) */}
+          {activeLines.length > 0 ? (
+            <View style={styles.tableFrame}>
+              <View style={styles.tableHeader}>
+                <Text style={[styles.thText, styles.colAccount]}>Account</Text>
+                <Text style={[styles.thText, styles.colAmount]}>{activeTab}</Text>
               </View>
-            ) : (
-              activeLines.map((line, idx) => (
+
+              {activeLines.map((line, idx) => (
                 <Pressable
                   key={line.id}
                   onPress={() => {
@@ -457,9 +455,9 @@ export function UchlakScreen() {
                     ₹ {formatPaiseFixed2(line.amountPaise)}
                   </Text>
                 </Pressable>
-              ))
-            )}
-          </View>
+              ))}
+            </View>
+          ) : null}
 
           {/* Narration */}
           <Text style={styles.narrationLabel}>Narration</Text>

@@ -14,6 +14,7 @@
     "expo-linking": "~58.0.17",
     "expo-print": "~58.0.9",
     "expo-router": "~58.1.0",
+    "expo-secure-store": "~58.0.4",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
@@ -43,7 +44,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsc -p tsconfig.test.json && node --test .test-dist/__tests__/ledgerMath.test.js .test-dist/__tests__/masterData.test.js .test-dist/__tests__/salesPurchase.test.js .test-dist/__tests__/inventory.test.js .test-dist/__tests__/receiptPayment.test.js .test-dist/__tests__/jvUchlak.test.js .test-dist/__tests__/reportsMath.test.js .test-dist/__tests__/postingEngine.test.js .test-dist/__tests__/printTemplates.test.js .test-dist/__tests__/settingsAndPassword.test.js .test-dist/__tests__/storage.test.js"
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/__tests__/ledgerMath.test.js .test-dist/__tests__/masterData.test.js .test-dist/__tests__/salesPurchase.test.js .test-dist/__tests__/inventory.test.js .test-dist/__tests__/financialYears.test.js .test-dist/__tests__/receiptPayment.test.js .test-dist/__tests__/jvUchlak.test.js .test-dist/__tests__/reportsMath.test.js .test-dist/__tests__/postingEngine.test.js .test-dist/__tests__/printTemplates.test.js .test-dist/__tests__/settingsAndPassword.test.js .test-dist/__tests__/storage.test.js .test-dist/__tests__/connectionProfiles.test.js .test-dist/__tests__/authAndAmc.test.js"
   },
   "private": true
 }

@@ -241,8 +241,8 @@ export function buildSalesPurchasePrintHtml(input: {
         <thead>
           <tr>
             <th>Product</th>
-            <th class="num">Box</th>
-            <th>Packing Size</th>
+            <th class="num">Box / Bag</th>
+            <th>Size × Unit</th>
             <th class="num">Rate</th>
             <th class="num">Amount</th>
           </tr>
@@ -251,7 +251,7 @@ export function buildSalesPurchasePrintHtml(input: {
           ${linesHtml || '<tr><td colspan="5">No line items.</td></tr>'}
           <tr class="total-row">
             <td colspan="3">Total (${input.lines.length} items)</td>
-            <td class="num">Boxes: ${escapeHtml((input.totalUnitsScaled / 1000).toFixed(2))}</td>
+            <td class="num">Units: ${escapeHtml((input.totalUnitsScaled / 1000).toFixed(2))}</td>
             <td class="num">₹ ${escapeHtml(formatPaiseFixed2(input.totalAmountPaise))}</td>
           </tr>
         </tbody>

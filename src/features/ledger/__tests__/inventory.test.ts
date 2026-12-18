@@ -4,6 +4,8 @@ import {
   INSUFFICIENT_STOCK_MESSAGE,
   computeInventoryRows,
   getAvailableBoxesForProductSize,
+  makeInventoryKey,
+  migrateOpeningStockKeys,
   parsePackingDimension,
 } from '../inventory';
 import { saveProductRecord } from '../masterData';
@@ -108,15 +110,13 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
     const inv1 = computeInventoryRows(sample.products, txVouchers);
     assert.equal(inv1.length, 2);
     assert.equal(inv1[0]?.packDim1, 24);
-    assert.equal(inv1[0]?.packDim2, 36);
     assert.equal(inv1[0]?.availableBoxes, 10);
     assert.equal(inv1[1]?.packDim1, 36);
-    assert.equal(inv1[1]?.packDim2, 24);
     assert.equal(inv1[1]?.availableBoxes, 5);
 
-    // 2. Sales selector shows 10 before saving; sell 3 boxes at ₹50 -> ₹150, stock becomes 7
+    // 2. Sales selector shows 10 before saving (even before Unit); sell 3 boxes, Unit 1, Rate ₹50 -> ₹150, stock becomes 7
     assert.equal(
-      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24', '36'),
+      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24'),
       10,
     );
     const saleLine = makePackedLine({
@@ -127,7 +127,7 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
       uom: kraft.uom,
       boxText: '3',
       dim1Text: '24',
-      dim2Text: '36',
+      dim2Text: '1',
       rateText: '50',
     });
     assert.equal(saleLine.qtyScaled, 1000);
@@ -147,13 +147,13 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
     if (!sale1.ok) return;
     txVouchers = sale1.vouchers;
 
-    // 3. Purchase selector shows 7 for 24x36, 5 for 36x24; purchase 2 more at 24x36 -> 9
+    // 3. Purchase selector shows 7 for Packing Size 24, 5 for 36; purchase 2 more at 24 -> 9
     assert.equal(
-      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24', '36'),
+      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24'),
       7,
     );
     assert.equal(
-      getAvailableBoxesForProductSize(txVouchers, kraft.id, '36', '24'),
+      getAvailableBoxesForProductSize(txVouchers, kraft.id, '36'),
       5,
     );
 
@@ -173,7 +173,7 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
           uom: kraft.uom,
           boxText: '2',
           dim1Text: '024', // leading zero normalized to 24
-          dim2Text: '036', // leading zero normalized to 36
+          dim2Text: '036',
           rateText: '40',
         }),
       ],
@@ -184,12 +184,12 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
     txVouchers = purch2.vouchers;
 
     assert.equal(
-      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24', '36'),
+      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24'),
       9,
     );
     assert.equal(
       computeInventoryRows(sample.products, txVouchers).find(
-        (r) => r.packDim1 === 24 && r.packDim2 === 36,
+        (r) => r.packDim1 === 24,
       )?.availableBoxes,
       9,
     );
@@ -232,7 +232,7 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
     if (blockedSale.ok) return;
     assert.equal(blockedSale.error, INSUFFICIENT_STOCK_MESSAGE);
     assert.equal(
-      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24', '36'),
+      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24'),
       9,
     );
 
@@ -274,7 +274,7 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
     if (!exactSale.ok) return;
     txVouchers = exactSale.vouchers;
     assert.equal(
-      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24', '36'),
+      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24'),
       0,
     );
 
@@ -312,7 +312,7 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
     if (!editExactSale.ok) return;
     txVouchers = editExactSale.vouchers;
     assert.equal(
-      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24', '36'),
+      getAvailableBoxesForProductSize(txVouchers, kraft.id, '24'),
       1,
     );
   });
@@ -324,14 +324,15 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
     const supplier = sample.accounts.find((a) => a.group === 'Sundry Creditors');
     assert.ok(kraft && customer && supplier);
 
-    // Incomplete & invalid dimensions
+    // Incomplete & invalid dimensions; stock visible immediately once Packing Size is entered (without Unit)
     assert.equal(parsePackingDimension(''), null);
     assert.equal(parsePackingDimension('0'), null);
     assert.equal(parsePackingDimension('24.5'), null);
     assert.equal(parsePackingDimension('024'), 24);
     assert.equal(parsePackingDimension('1250'), 1250);
-    assert.equal(getAvailableBoxesForProductSize([], kraft.id, '24', ''), null);
-    assert.equal(getAvailableBoxesForProductSize([], null, '24', '36'), null);
+    assert.equal(getAvailableBoxesForProductSize([], kraft.id, '24'), 0);
+    assert.equal(getAvailableBoxesForProductSize([], kraft.id, ''), null);
+    assert.equal(getAvailableBoxesForProductSize([], null, '24'), null);
     assert.equal(
       evaluatePackedLineItemDraft({
         productId: kraft.id,
@@ -402,7 +403,6 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
     const inv = computeInventoryRows(sample.products, fourDigitPurchase.vouchers);
     assert.equal(inv.length, 1);
     assert.equal(inv[0]?.packDim1, 1200);
-    assert.equal(inv[0]?.packDim2, 2400);
     assert.equal(inv[0]?.availableBoxes, 4);
     assert.equal(
       fourDigitPurchase.vouchers.find((v) => v.id === 'tx-legacy-1')?.totalAmountPaise,
@@ -463,8 +463,120 @@ describe('Packing Size, Inventory, and Stock Enforcement', () => {
     assert.equal(reloaded.ok, true);
     if (!reloaded.ok) return;
     assert.equal(
-      getAvailableBoxesForProductSize(reloaded.snapshot.txVouchers, kraft.id, '1200', '2400'),
+      getAvailableBoxesForProductSize(reloaded.snapshot.txVouchers, kraft.id, '1200'),
       4,
     );
+  });
+
+  it('verifies Box/Bag x Unit x Rate pricing, shared Packing Size stock across differing Units, migration, and edit/delete reversal', () => {
+    const sample = cloneSampleData();
+    const prodA = sample.products[0];
+    const customer = sample.accounts.find((a) => a.group === 'Sundry Debtors');
+    const supplier = sample.accounts.find((a) => a.group === 'Sundry Creditors');
+    assert.ok(prodA && customer && supplier);
+
+    // 1. Purchase 3 bags of Product A, Packing Size 40, Unit 12, Rate 5 -> Amount = 180, stock = 3
+    const pLine = makePackedLine({
+      id: 'ex-p1',
+      productId: prodA.id,
+      productName: prodA.description,
+      shortCode: prodA.shortCode,
+      uom: prodA.uom,
+      boxText: '3',
+      dim1Text: '40',
+      dim2Text: '12',
+      rateText: '5',
+    });
+    assert.equal(pLine.amountPaise, 18000); // ₹180.00
+    const purchRes = saveTransactionVoucher([], {
+      id: null,
+      kind: 'Purchase',
+      date: '2026-12-10',
+      party: supplier,
+      clientDocNo: 'EX-1',
+      clientDocDate: '2026-12-10',
+      lines: [pLine],
+      narration: '',
+    });
+    assert.equal(purchRes.ok, true);
+    if (!purchRes.ok) return;
+    let tx = purchRes.vouchers;
+
+    // Stock visible immediately with only Product + Packing Size '40'
+    assert.equal(getAvailableBoxesForProductSize(tx, prodA.id, '40'), 3);
+    // Packing Size '50' has its own separate stock count (0)
+    assert.equal(getAvailableBoxesForProductSize(tx, prodA.id, '50'), 0);
+
+    // 2. Sell 2 bags of Product A, Packing Size 40, Unit 10, Rate 5 -> Amount = 100, stock falls 3 -> 1
+    const sLine = makePackedLine({
+      id: 'ex-s1',
+      productId: prodA.id,
+      productName: prodA.description,
+      shortCode: prodA.shortCode,
+      uom: prodA.uom,
+      boxText: '2',
+      dim1Text: '40',
+      dim2Text: '10',
+      rateText: '5',
+    });
+    assert.equal(sLine.amountPaise, 10000); // ₹100.00
+    const saleRes = saveTransactionVoucher(tx, {
+      id: null,
+      kind: 'Sales',
+      date: '2026-12-11',
+      party: customer,
+      clientDocNo: '',
+      clientDocDate: null,
+      lines: [sLine],
+      narration: '',
+    });
+    assert.equal(saleRes.ok, true);
+    if (!saleRes.ok) return;
+    tx = saleRes.vouchers;
+    assert.equal(getAvailableBoxesForProductSize(tx, prodA.id, '40'), 1);
+
+    // 3. Further sale of 2 bags must be blocked with "Insufficient stock available"
+    const blocked = saveTransactionVoucher(tx, {
+      id: null,
+      kind: 'Sales',
+      date: '2026-12-12',
+      party: customer,
+      clientDocNo: '',
+      clientDocDate: null,
+      lines: [
+        makePackedLine({
+          id: 'ex-s2',
+          productId: prodA.id,
+          productName: prodA.description,
+          shortCode: prodA.shortCode,
+          uom: prodA.uom,
+          boxText: '2',
+          dim1Text: '40',
+          dim2Text: '8',
+          rateText: '5',
+        }),
+      ],
+      narration: '',
+    });
+    assert.equal(blocked.ok, false);
+    if (!blocked.ok) {
+      assert.equal(blocked.error, INSUFFICIENT_STOCK_MESSAGE);
+    }
+
+    // 4. Delete the sale -> stock reverses cleanly from 1 back to 3
+    const delSale = deleteTransactionVoucher(tx, saleRes.voucher.id, 'Sales');
+    assert.equal(delSale.ok, true);
+    if (!delSale.ok) return;
+    tx = delSale.vouchers;
+    assert.equal(getAvailableBoxesForProductSize(tx, prodA.id, '40'), 3);
+
+    // 5. Legacy two-part opening stock migration combines entries sharing (productId, left-hand size)
+    const migrated = migrateOpeningStockKeys({
+      [`${prodA.id}::40x12`]: 500,
+      [`${prodA.id}::40x10`]: 300,
+      [`${prodA.id}::50x10`]: 200,
+    });
+    assert.equal(migrated[makeInventoryKey(prodA.id, 40)], 800);
+    assert.equal(migrated[makeInventoryKey(prodA.id, 50)], 200);
   });
 });

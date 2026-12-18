@@ -2,10 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLedgerState } from '../LedgerStateContext';
+import { getDefaultDateForFinancialYear } from '../financialYears';
 import {
   formatDisplayDate,
   formatIndianAmount,
-  getLocalTodayCalendarDay,
 } from '../ledgerMath';
 import { buildMonthlyRegisterRows } from '../postingEngine';
 import { getFinancialYearMonths } from '../reportsMath';
@@ -17,10 +17,16 @@ import { LedgerColors, LedgerMetrics } from '../theme';
  * Payment, JV, and Uchlak vouchers recorded in the selected month.
  */
 export function RegistersScreen() {
-  const { txVouchers, cashBankVouchers, jvVouchers, uchlakVouchers } = useLedgerState();
+  const {
+    activeFinancialYear,
+    txVouchers,
+    cashBankVouchers,
+    jvVouchers,
+    uchlakVouchers,
+  } = useLedgerState();
   const months = useMemo(
-    () => getFinancialYearMonths(getLocalTodayCalendarDay()),
-    [],
+    () => getFinancialYearMonths(getDefaultDateForFinancialYear(activeFinancialYear)),
+    [activeFinancialYear],
   );
   const [selectedKey, setSelectedKey] = useState<string>(months[0]?.key ?? '2026-04');
 
