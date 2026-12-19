@@ -781,3 +781,170 @@ export function subscribeToRealtimeUpdates(
     },
   };
 }
+
+export interface BackupStatusView {
+  enabled: boolean;
+  folderId: string;
+  driveFileId: string;
+  driveFileName: string;
+  publicKey: string;
+  dummyTestPassedAt: string | null;
+  scheduleTimeIst: string;
+  timezone: string;
+  keepVersions: number;
+  retentionDays: number;
+  lastRunAt: string | null;
+  lastSnapshotAt: string | null;
+  lastSuccessAt: string | null;
+  lastRunId: string | null;
+  lastChecksumSha256: string | null;
+  lastError: string | null;
+  lastErrorCode: string | null;
+  nextRunAt: string | null;
+  isRunning: boolean;
+  pendingRetryCount: number;
+  warnings: string[];
+}
+
+export async function fetchBackupStatus(
+  session: AuthSession,
+): Promise<{ ok: true; backup: BackupStatusView } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${session.serverUrl}/api/backup/status`, {
+      headers: buildAuthHeaders(session),
+      credentials: 'include',
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      backup?: BackupStatusView;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.backup) {
+      return { ok: false, error: data.error ?? `Unable to load backup status (${res.status}).` };
+    }
+    return { ok: true, backup: data.backup };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to reach server.' };
+  }
+}
+
+export async function updateBackupConfig(
+  session: AuthSession,
+  patch: Partial<{
+    enabled: boolean;
+    folderId: string;
+    publicKey: string;
+    scheduleTimeIst: string;
+    keepVersions: number;
+    retentionDays: number;
+  }>,
+): Promise<{ ok: true; backup: BackupStatusView } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${session.serverUrl}/api/backup/config`, {
+      method: 'POST',
+      headers: { ...buildAuthHeaders(session), 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(patch),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      backup?: BackupStatusView;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.backup) {
+      return { ok: false, error: data.error ?? `Unable to update backup settings (${res.status}).` };
+    }
+    return { ok: true, backup: data.backup };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to reach server.' };
+  }
+}
+
+export async function triggerBackupNow(
+  session: AuthSession,
+): Promise<
+  | { ok: true; backup: BackupStatusView; runId?: string }
+  | { ok: false; error: string; backup?: BackupStatusView }
+> {
+  try {
+    const res = await fetch(`${session.serverUrl}/api/backup/run`, {
+      method: 'POST',
+      headers: buildAuthHeaders(session),
+      credentials: 'include',
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      backup?: BackupStatusView;
+      runId?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.backup) {
+      return {
+        ok: false,
+        error: data.error ?? `Backup failed (${res.status}).`,
+        backup: data.backup,
+      };
+    }
+    return { ok: true, backup: data.backup, runId: data.runId };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to reach server.' };
+  }
+}
+
+export async function requestBackupKeyTest(
+  session: AuthSession,
+  publicKey?: string,
+): Promise<
+  | { ok: true; fileName: string; encryptedBase64: string }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${session.serverUrl}/api/backup/test-key`, {
+      method: 'POST',
+      headers: { ...buildAuthHeaders(session), 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(publicKey ? { publicKey } : {}),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      fileName?: string;
+      encryptedBase64?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.encryptedBase64) {
+      return { ok: false, error: data.error ?? `Key test failed (${res.status}).` };
+    }
+    return {
+      ok: true,
+      fileName: data.fileName ?? 'Archives-key-test.age',
+      encryptedBase64: data.encryptedBase64,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to reach server.' };
+  }
+}
+
+export async function confirmBackupKeyTest(
+  session: AuthSession,
+  nonce: string,
+): Promise<{ ok: true; backup: BackupStatusView } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${session.serverUrl}/api/backup/confirm-key-test`, {
+      method: 'POST',
+      headers: { ...buildAuthHeaders(session), 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ nonce }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      backup?: BackupStatusView;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.backup) {
+      return { ok: false, error: data.error ?? `Verification failed (${res.status}).` };
+    }
+    return { ok: true, backup: data.backup };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to reach server.' };
+  }
+}

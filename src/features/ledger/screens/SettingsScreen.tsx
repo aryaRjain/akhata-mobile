@@ -23,6 +23,7 @@ import {
 import { formatDisplayDate } from '../ledgerMath';
 import { AccountPickerModal } from '../components/AccountPickerModal';
 import { AkhataSwitch } from '../components/AkhataSwitch';
+import { BackupSettingsCard } from '../components/BackupSettingsCard';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { BackArrowIcon, ChevronDownIcon } from '../components/LedgerIcons';
 import {
@@ -652,6 +653,8 @@ export function SettingsScreen() {
             ) : null}
           </View>
         </View>
+
+        <BackupSettingsCard />
 
         {/* 3. Connection Profiles & Active Sessions (near bottom) */}
         {category === 'All' || category === 'Connection' ? (
