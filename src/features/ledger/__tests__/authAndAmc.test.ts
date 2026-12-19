@@ -4,9 +4,11 @@ import {
   createCleanBusinessSnapshot,
 } from '../storage';
 import {
+  changeLoginPasswordOnServer,
   createMutationId,
   flushPendingMutationsToServer,
   listActiveSessions,
+  ownerResetUserPasswordOnServer,
   pullRemoteBusinessState,
   redeemAmcKey,
   registerOrLoginBusiness,
@@ -412,6 +414,201 @@ describe('Mandatory Auth, Remembered Sessions, & Annual AMC', () => {
         sStaff1.close();
         sStaff2.close();
       }
+    } finally {
+      await srv.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('persists login password changes on server across fresh sign-in and server restart', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'akhata-pwd-test-'));
+    const dbPath = path.join(tmpDir, 'db.json');
+    let srv = createAkhataServer({ dbPath });
+    let port = await srv.start(0);
+    let url = `http://127.0.0.1:${port}`;
+
+    try {
+      const ownerReg = await registerOrLoginBusiness({
+        serverUrl: url,
+        businessId: 'pwd-biz',
+        businessName: 'Password Test Biz',
+        username: 'owner.one',
+        password: 'initial-password-1',
+        mode: 'register',
+      });
+      assert.equal(ownerReg.ok, true);
+      if (!ownerReg.ok) return;
+
+      const staffReg = await registerOrLoginBusiness({
+        serverUrl: url,
+        businessId: 'pwd-biz',
+        username: 'staff.one',
+        password: 'staff-password-1',
+        role: 'staff',
+        mode: 'register',
+      });
+      assert.equal(staffReg.ok, true);
+      if (!staffReg.ok) return;
+
+      // Wrong current password must be rejected
+      const badChange = await changeLoginPasswordOnServer(staffReg.session, {
+        currentPassword: 'wrong-password',
+        newPassword: 'staff-password-2',
+      });
+      assert.equal(badChange.ok, false);
+
+      // Staff changes own password
+      const okChange = await changeLoginPasswordOnServer(staffReg.session, {
+        currentPassword: 'staff-password-1',
+        newPassword: 'staff-password-2',
+      });
+      assert.equal(okChange.ok, true);
+
+      // Fresh signed-out session in Client 2: old password fails, new password works
+      const oldLogin = await registerOrLoginBusiness({
+        serverUrl: url,
+        businessId: 'pwd-biz',
+        username: 'staff.one',
+        password: 'staff-password-1',
+        mode: 'login',
+      });
+      assert.equal(oldLogin.ok, false);
+
+      const newLogin = await registerOrLoginBusiness({
+        serverUrl: url,
+        businessId: 'pwd-biz',
+        username: 'staff.one',
+        password: 'staff-password-2',
+        mode: 'login',
+      });
+      assert.equal(newLogin.ok, true);
+
+      // Staff cannot call owner-assisted reset
+      const staffResetAttempt = await ownerResetUserPasswordOnServer(staffReg.session, {
+        targetUsername: 'owner.one',
+        newPassword: 'hacked-password',
+      });
+      assert.equal(staffResetAttempt.ok, false);
+
+      // Owner-assisted reset updates staff password
+      const ownerResetRes = await ownerResetUserPasswordOnServer(ownerReg.session, {
+        targetUsername: 'staff.one',
+        newPassword: 'staff-password-3',
+      });
+      assert.equal(ownerResetRes.ok, true);
+
+      // Restart test server on the same DB file
+      await srv.stop();
+      srv = createAkhataServer({ dbPath });
+      port = await srv.start(0);
+      url = `http://127.0.0.1:${port}`;
+
+      const prevLoginAfterRestart = await registerOrLoginBusiness({
+        serverUrl: url,
+        businessId: 'pwd-biz',
+        username: 'staff.one',
+        password: 'staff-password-2',
+        mode: 'login',
+      });
+      assert.equal(prevLoginAfterRestart.ok, false);
+
+      const newLoginAfterRestart = await registerOrLoginBusiness({
+        serverUrl: url,
+        businessId: 'pwd-biz',
+        username: 'staff.one',
+        password: 'staff-password-3',
+        mode: 'login',
+      });
+      assert.equal(newLoginAfterRestart.ok, true);
+    } finally {
+      await srv.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('hardens /api/auth/register, supports owner staff provisioning, and enforces single-writer DB lock', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'akhata-sec-test-'));
+    const dbPath = path.join(tmpDir, 'db.json');
+    const srv = createAkhataServer({ dbPath });
+    const port = await srv.start(0);
+    const url = `http://127.0.0.1:${port}`;
+
+    try {
+      // Single-writer lock: second server on same dbPath must fail while first is running
+      const srv2 = createAkhataServer({ dbPath });
+      let lockBlocked = false;
+      try {
+        await srv2.start(0);
+      } catch (err) {
+        lockBlocked = /already using database/.test(String(err));
+      }
+      assert.equal(lockBlocked, true);
+
+      // Register initial owner
+      const ownerReg = await registerOrLoginBusiness({
+        serverUrl: url,
+        businessId: 'sec-biz',
+        businessName: 'Sec Biz',
+        username: 'arya',
+        password: 'owner-secret-1',
+        mode: 'register',
+      });
+      assert.equal(ownerReg.ok, true);
+      if (!ownerReg.ok) return;
+
+      // Existing account cannot be hijacked via /api/auth/register
+      const hijackRes = await registerOrLoginBusiness({
+        serverUrl: url,
+        businessId: 'sec-biz',
+        username: 'arya',
+        password: 'wrong-password',
+        mode: 'register',
+      });
+      assert.equal(hijackRes.ok, false);
+
+      // Unauthenticated caller cannot grant itself owner on an existing business
+      const rogueOwnerRes = await registerOrLoginBusiness({
+        serverUrl: url,
+        businessId: 'sec-biz',
+        username: 'rogue',
+        password: 'rogue-password',
+        role: 'owner',
+        mode: 'register',
+      });
+      assert.equal(rogueOwnerRes.ok, false);
+
+      // Owner-only POST /api/auth/users provisions staff
+      const provRes = await fetch(`${url}/api/auth/users`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${ownerReg.session.token}`,
+        },
+        body: JSON.stringify({ username: 'jimmy', password: 'jimmy-password-1' }),
+      });
+      assert.equal(provRes.status, 201);
+
+      const staffLogin = await registerOrLoginBusiness({
+        serverUrl: url,
+        businessId: 'sec-biz',
+        username: 'jimmy',
+        password: 'jimmy-password-1',
+        mode: 'login',
+      });
+      assert.equal(staffLogin.ok, true);
+      if (!staffLogin.ok) return;
+      assert.equal(staffLogin.session.role, 'staff');
+
+      // Staff cannot provision another user
+      const staffProvRes = await fetch(`${url}/api/auth/users`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${staffLogin.session.token}`,
+        },
+        body: JSON.stringify({ username: 'extra', password: 'extra-password-1' }),
+      });
+      assert.equal(staffProvRes.status, 403);
     } finally {
       await srv.stop();
       fs.rmSync(tmpDir, { recursive: true, force: true });

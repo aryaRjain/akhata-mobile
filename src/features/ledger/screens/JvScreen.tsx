@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useLedgerState } from '../LedgerStateContext';
 import { AccountPickerModal } from '../components/AccountPickerModal';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -132,6 +133,8 @@ function lineItemToJvDraft(line: JvLineItem, accounts: AccountRecord[]): JvLineD
 export function JvScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const {
     activeFinancialYear,
     accounts,
@@ -192,11 +195,11 @@ export function JvScreen() {
 
   const hasOpenModal = Boolean(
     notice ||
-      confirmState ||
-      lineAccountPickerOpen ||
-      lineModalOpen ||
-      dateModalOpen ||
-      listModalOpen,
+    confirmState ||
+    lineAccountPickerOpen ||
+    lineModalOpen ||
+    dateModalOpen ||
+    listModalOpen,
   );
 
   const navigationGuard = useUnsavedNavigationGuard({
@@ -406,11 +409,14 @@ export function JvScreen() {
 
       <KeyboardAvoidingView
         style={styles.flexBody}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
         <ScrollView
+          ref={scrollViewRef}
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           showsVerticalScrollIndicator={false}>
           {statusBanner ? (
             <View style={styles.statusBanner}>
@@ -532,16 +538,18 @@ export function JvScreen() {
               setStatusBanner(null);
               setDraft((prev) => ({ ...prev, narration: text }));
             }}
+            onFocus={() => {
+              setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 120);
+            }}
             placeholder="Narration"
             placeholderTextColor={LedgerColors.inkSecondary}
             multiline
             style={styles.narrationInput}
           />
         </ScrollView>
-      </KeyboardAvoidingView>
 
-      {/* Bottom Summary Strip + + FAB + List / New / Delete / Save */}
-      <View style={[styles.footerContainer, { paddingBottom: insets.bottom }]}>
+        {/* Bottom Summary Strip + + FAB + List / New / Delete / Save */}
+        <View style={[styles.footerContainer, { paddingBottom: isKeyboardVisible ? 6 : insets.bottom }]}>
         <View style={styles.summaryRow}>
           <View style={styles.summaryBar}>
             <Text style={styles.summaryCount}>Total ({summary.count})</Text>
@@ -579,7 +587,8 @@ export function JvScreen() {
           onSave={handleSavePress}
           canDelete={Boolean(draft.editingId)}
         />
-      </View>
+        </View>
+      </KeyboardAvoidingView>
 
       <SingleDatePickerModal
         visible={dateModalOpen}

@@ -1,6 +1,8 @@
 import { useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useLedgerState } from '../LedgerStateContext';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { FormBottomBar } from '../components/FormBottomBar';
@@ -96,6 +99,7 @@ function productDraftsEqual(a: ProductDraftState, b: ProductDraftState): boolean
 
 export function ProductsScreen() {
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
   const params = useLocalSearchParams<{ returnTarget?: string }>();
   const txReturnTarget =
     params.returnTarget === 'sales' || params.returnTarget === 'purchase'
@@ -328,10 +332,15 @@ export function ProductsScreen() {
         </View>
       </View>
 
-      <ScrollView
-        style={styles.formScroll}
-        contentContainerStyle={styles.formContent}
-        keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
+        <ScrollView
+          style={styles.formScroll}
+          contentContainerStyle={styles.formContent}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          keyboardShouldPersistTaps="handled">
         {statusBanner ? (
           <View style={styles.statusBanner}>
             <Text style={styles.statusBannerText}>{statusBanner}</Text>
@@ -455,7 +464,7 @@ export function ProductsScreen() {
         />
       </ScrollView>
 
-      <View style={{ paddingBottom: insets.bottom }}>
+      <View style={{ paddingBottom: isKeyboardVisible ? 6 : insets.bottom }}>
         <FormBottomBar
           onList={() => setListModalOpen(true)}
           onNew={handleNewPress}
@@ -463,7 +472,8 @@ export function ProductsScreen() {
           onSave={handleSavePress}
           canDelete={Boolean(draft.editingId)}
         />
-      </View>
+        </View>
+      </KeyboardAvoidingView>
 
       <ProductPickerModal
         visible={listModalOpen}

@@ -1,5 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,18 +13,24 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { BackArrowIcon } from '../components/LedgerIcons';
 import { NoticeModal } from '../components/NoticeModal';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useUnsavedNavigationGuard } from '../hooks/useUnsavedNavigationGuard';
-import { validateResetPasswordInputs } from '../settingsAndPassword';
+import { useLedgerState } from '../LedgerStateContext';
+import { validateChangePasswordInputs } from '../settingsAndPassword';
 import { LedgerColors, LedgerMetrics } from '../theme';
 
 /**
  * S-18 Reset Password screen.
- * Keeps entries strictly in transient form state; never logs, stores, or transmits them.
+ * Updates the signed-in user's password on the server before showing confirmation.
  */
 export function ResetPasswordScreen() {
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
+  const { authSession, changeLoginPassword } = useLedgerState();
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [reInputPassword, setReInputPassword] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<{
@@ -34,9 +42,11 @@ export function ResetPasswordScreen() {
     onConfirm: () => void;
   } | null>(null);
 
-  const isDirty = newPassword.length > 0 || reInputPassword.length > 0;
+  const isDirty =
+    currentPassword.length > 0 || newPassword.length > 0 || reInputPassword.length > 0;
 
   const clearFields = useCallback(() => {
+    setCurrentPassword('');
     setNewPassword('');
     setReInputPassword('');
   }, []);
@@ -75,16 +85,35 @@ export function ResetPasswordScreen() {
     navigationGuard.allowImmediateExit();
   };
 
-  const handleUpdatePress = () => {
-    const result = validateResetPasswordInputs(newPassword, reInputPassword);
+  const handleUpdatePress = async () => {
+    if (isSubmitting) return;
+    const result = validateChangePasswordInputs(
+      currentPassword,
+      newPassword,
+      reInputPassword,
+    );
     if (!result.ok) {
       setStatusMessage(null);
       setErrorMessage(result.error);
       return;
     }
-    clearFields();
+    setIsSubmitting(true);
     setErrorMessage(null);
-    setStatusMessage(result.message);
+    setStatusMessage(null);
+    try {
+      const serverRes = await changeLoginPassword({
+        currentPassword,
+        newPassword,
+      });
+      if (!serverRes.ok) {
+        setErrorMessage(serverRes.error);
+        return;
+      }
+      clearFields();
+      setStatusMessage(serverRes.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -100,10 +129,18 @@ export function ResetPasswordScreen() {
         <Text style={styles.headerTitle}>Reset Password</Text>
       </View>
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: isKeyboardVisible ? 20 : Math.max(insets.bottom, 20) },
+          ]}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          keyboardShouldPersistTaps="handled">
         {statusMessage ? (
           <View style={styles.successBanner}>
             <Text style={styles.successText}>{statusMessage}</Text>
@@ -115,6 +152,39 @@ export function ResetPasswordScreen() {
             <Text style={styles.errorText}>{errorMessage}</Text>
           </View>
         ) : null}
+
+        {authSession ? (
+          <Text style={styles.fieldLabel}>
+            Account: {authSession.username} (Business {authSession.businessId})
+          </Text>
+        ) : null}
+
+        <Text style={styles.fieldLabel}>Current Password</Text>
+        <View style={styles.inputRow}>
+          <TextInput
+            value={currentPassword}
+            onChangeText={(text) => {
+              setErrorMessage(null);
+              setStatusMessage(null);
+              setCurrentPassword(text);
+            }}
+            placeholder="Current Password"
+            placeholderTextColor={LedgerColors.inkSecondary}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.input}
+          />
+          {currentPassword.length > 0 ? (
+            <Pressable
+              onPress={() => setCurrentPassword('')}
+              accessibilityRole="button"
+              accessibilityLabel="Clear Current Password"
+              style={styles.clearBtn}>
+              <Text style={styles.clearBtnText}>✕</Text>
+            </Pressable>
+          ) : null}
+        </View>
 
         <Text style={styles.fieldLabel}>New Password</Text>
         <View style={styles.inputRow}>
@@ -180,13 +250,19 @@ export function ResetPasswordScreen() {
           </Pressable>
           <Pressable
             onPress={handleUpdatePress}
+            disabled={isSubmitting}
             accessibilityRole="button"
             accessibilityLabel="Update"
-            style={({ pressed }) => [styles.updateBtn, pressed && { opacity: 0.88 }]}>
-            <Text style={styles.updateText}>Update</Text>
+            style={({ pressed }) => [
+              styles.updateBtn,
+              isSubmitting && { opacity: 0.6 },
+              pressed && !isSubmitting && { opacity: 0.88 },
+            ]}>
+            <Text style={styles.updateText}>{isSubmitting ? 'Updating…' : 'Update'}</Text>
           </Pressable>
         </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       <ConfirmModal
         visible={confirmState !== null}

@@ -338,6 +338,82 @@ export async function redeemAmcKey(
   }
 }
 
+export async function changeLoginPasswordOnServer(
+  session: AuthSession,
+  input: { currentPassword: string; newPassword: string },
+): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const baseUrl = session.serverUrl.replace(/\/+$/, '');
+  try {
+    const res = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildAuthHeaders(session, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        currentPassword: input.currentPassword,
+        newPassword: input.newPassword,
+      }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      message?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error ?? `Password update failed (${res.status})`,
+      };
+    }
+    return {
+      ok: true,
+      message: data.message ?? 'Password updated successfully.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to reach server.',
+    };
+  }
+}
+
+export async function ownerResetUserPasswordOnServer(
+  session: AuthSession,
+  input: { targetUsername: string; newPassword: string },
+): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const baseUrl = session.serverUrl.replace(/\/+$/, '');
+  try {
+    const res = await fetch(`${baseUrl}/api/auth/reset-user-password`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildAuthHeaders(session, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        targetUsername: input.targetUsername,
+        newPassword: input.newPassword,
+      }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      message?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error ?? `Password reset failed (${res.status})`,
+      };
+    }
+    return {
+      ok: true,
+      message: data.message ?? 'Password reset successfully.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to reach server.',
+    };
+  }
+}
+
 export async function verifyExportWithServer(
   session: AuthSession,
 ): Promise<

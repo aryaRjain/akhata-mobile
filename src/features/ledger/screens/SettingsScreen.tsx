@@ -1,6 +1,8 @@
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useLedgerState } from '../LedgerStateContext';
 import type { ConnectionProfileId } from '../connectionProfiles';
 import type { ActiveSessionInfo } from '../syncClient';
@@ -50,6 +53,7 @@ const CATEGORY_CHIPS: SettingsCategoryFilter[] = [
 export function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
   const {
     activeFinancialYear,
     financialYears,
@@ -447,11 +451,19 @@ export function SettingsScreen() {
         </View>
       </View>
 
-      {/* Settings List */}
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 24 }]}
-        keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
+        {/* Settings List */}
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: isKeyboardVisible ? 20 : insets.bottom + 24 },
+          ]}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          keyboardShouldPersistTaps="handled">
         {statusBanner ? (
           <View style={styles.statusBanner}>
             <Text style={styles.statusBannerText}>{statusBanner}</Text>
@@ -1039,7 +1051,8 @@ export function SettingsScreen() {
             ) : null}
           </View>
         ) : null}
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       <MasterListPickerModal
         visible={printerModalOpen}

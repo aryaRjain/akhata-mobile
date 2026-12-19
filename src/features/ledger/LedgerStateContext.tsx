@@ -97,10 +97,12 @@ import {
   type AmcStatusSummary,
   type AuthSession,
   type RealtimeSubscription,
+  changeLoginPasswordOnServer,
   createMutationId,
   flushPendingMutationsToServer,
   listActiveSessions,
   logoutServerSession,
+  ownerResetUserPasswordOnServer,
   pullRemoteBusinessState,
   redeemAmcKey,
   registerOrLoginBusiness,
@@ -260,6 +262,14 @@ interface LedgerStateContextValue {
     sessionId: string,
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
   verifyExportAccess: () => Promise<{ ok: true } | { ok: false; error: string }>;
+  changeLoginPassword: (input: {
+    currentPassword: string;
+    newPassword: string;
+  }) => Promise<{ ok: true; message: string } | { ok: false; error: string }>;
+  ownerResetUserPassword: (input: {
+    targetUsername: string;
+    newPassword: string;
+  }) => Promise<{ ok: true; message: string } | { ok: false; error: string }>;
 }
 
 const LedgerStateContext = createContext<LedgerStateContextValue | null>(null);
@@ -1505,6 +1515,30 @@ export function LedgerStateProvider({ children }: { children: React.ReactNode })
     return res;
   }, [clearSignedOutState]);
 
+  const changeLoginPassword = useCallback(
+    async (input: {
+      currentPassword: string;
+      newPassword: string;
+    }): Promise<{ ok: true; message: string } | { ok: false; error: string }> => {
+      const session = authSessionRef.current;
+      if (!session) return { ok: false, error: 'Sign in required.' };
+      return changeLoginPasswordOnServer(session, input);
+    },
+    [],
+  );
+
+  const ownerResetUserPassword = useCallback(
+    async (input: {
+      targetUsername: string;
+      newPassword: string;
+    }): Promise<{ ok: true; message: string } | { ok: false; error: string }> => {
+      const session = authSessionRef.current;
+      if (!session) return { ok: false, error: 'Sign in required.' };
+      return ownerResetUserPasswordOnServer(session, input);
+    },
+    [],
+  );
+
   const verifyExportAccess = useCallback(async (): Promise<
     { ok: true } | { ok: false; error: string }
   > => {
@@ -1628,6 +1662,8 @@ export function LedgerStateProvider({ children }: { children: React.ReactNode })
       listSessions,
       revokeSession,
       verifyExportAccess,
+      changeLoginPassword,
+      ownerResetUserPassword,
     }),
     [
       isStorageReady,
@@ -1690,6 +1726,8 @@ export function LedgerStateProvider({ children }: { children: React.ReactNode })
       listSessions,
       revokeSession,
       verifyExportAccess,
+      changeLoginPassword,
+      ownerResetUserPassword,
     ],
   );
 

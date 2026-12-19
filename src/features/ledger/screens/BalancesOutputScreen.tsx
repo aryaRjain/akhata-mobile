@@ -16,8 +16,9 @@ import { DateRangePickerModal } from '../components/DateRangePickerModal';
 import { FooterActionIcon, FunnelGlyph } from '../components/LedgerIcons';
 import { NoticeModal } from '../components/NoticeModal';
 import { formatDisplayDate, formatIndianAmount, formatSignedBalance } from '../ledgerMath';
-import { printHtmlDocument } from '../printPdf';
+import { sharePdfDocument } from '../printPdf';
 import {
+  buildBalancesPdfSpec,
   buildBalancesPrintHtml,
   computeBalancesGroupSummary,
 } from '../printTemplates';
@@ -350,32 +351,37 @@ export function BalancesOutputScreen() {
         <View style={styles.actionBar}>
           <Pressable
             onPress={async () => {
+              const reportInput = {
+                rows: visibleRows,
+                summary,
+                range: balancesDateRange,
+                groupChip,
+                signFilter,
+                query,
+                orientation: 'landscape' as const,
+              };
               try {
-                await printHtmlDocument(
-                  buildBalancesPrintHtml({
-                    rows: visibleRows,
-                    summary,
-                    range: balancesDateRange,
-                    groupChip,
-                    signFilter,
-                    query,
-                  }),
-                );
+                await sharePdfDocument({
+                  html: buildBalancesPrintHtml(reportInput),
+                  filename: 'Balances-Report.pdf',
+                  orientation: 'landscape',
+                  pdfSpec: buildBalancesPdfSpec(reportInput),
+                });
               } catch (err) {
                 setNotice({
-                  title: 'PDF Export',
+                  title: 'Share PDF',
                   message:
                     err instanceof Error
                       ? err.message
-                      : 'Unable to open PDF/Print sheet on this device.',
+                      : 'Unable to share the A2 PDF on this device.',
                 });
               }
             }}
             accessibilityRole="button"
-            accessibilityLabel="PDF"
+            accessibilityLabel="Share"
             style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}>
             <FooterActionIcon kind="pdf" />
-            <Text style={styles.actionLabel}>PDF</Text>
+            <Text style={styles.actionLabel}>Share</Text>
           </Pressable>
 
           <Pressable
@@ -469,30 +475,35 @@ export function BalancesOutputScreen() {
             <View style={styles.summaryActions}>
               <Pressable
                 onPress={async () => {
+                  const reportInput = {
+                    rows: visibleRows,
+                    summary,
+                    range: balancesDateRange,
+                    groupChip,
+                    signFilter,
+                    query,
+                    orientation: 'landscape' as const,
+                  };
                   try {
-                    await printHtmlDocument(
-                      buildBalancesPrintHtml({
-                        rows: visibleRows,
-                        summary,
-                        range: balancesDateRange,
-                        groupChip,
-                        signFilter,
-                        query,
-                      }),
-                    );
+                    await sharePdfDocument({
+                      html: buildBalancesPrintHtml(reportInput),
+                      filename: 'Balances-Summary.pdf',
+                      orientation: 'landscape',
+                      pdfSpec: buildBalancesPdfSpec(reportInput),
+                    });
                   } catch (err) {
                     setSummaryModalOpen(false);
                     setNotice({
-                      title: 'PDF Export',
+                      title: 'Share PDF',
                       message:
                         err instanceof Error
                           ? err.message
-                          : 'Unable to open PDF/Print sheet on this device.',
+                          : 'Unable to share the A2 PDF on this device.',
                     });
                   }
                 }}
                 style={styles.summaryPdfBtn}>
-                <Text style={styles.summaryPdfBtnText}>Print / PDF</Text>
+                <Text style={styles.summaryPdfBtnText}>Share</Text>
               </Pressable>
               <Pressable
                 onPress={() => setSummaryModalOpen(false)}

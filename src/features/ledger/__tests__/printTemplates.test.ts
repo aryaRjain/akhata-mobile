@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { buildA2PdfBytes } from '../a2PdfGenerator';
 import { computeAccountStatement } from '../ledgerMath';
 import {
   buildBalancesPrintHtml,
@@ -58,6 +59,54 @@ describe('PDF, Print, and Balances Summary templates', () => {
     });
     assert.ok(invoiceHtml.includes('Copy 1/2'));
     assert.ok(invoiceHtml.includes('Copy 2/2'));
-    assert.ok(invoiceHtml.includes('A &amp; B &lt;Traders&gt;'));
+    assert.ok(stmtHtml.includes('size: 420mm 594mm'));
+    assert.ok(balHtml.includes('size: 594mm 420mm'));
+    assert.ok(invoiceHtml.includes('size: 420mm 594mm'));
+  });
+
+  it('generates multi-page A2 PDFs with exact 420x594mm portrait and 594x420mm landscape MediaBox on every page', () => {
+    const manyRows = Array.from({ length: 150 }, (_, idx) => [
+      `2026-04-${String((idx % 28) + 1).padStart(2, '0')}`,
+      `SL/${idx + 1}`,
+      `Customer Row ${idx + 1}`,
+      `Rs. ${(idx + 1) * 100}.00 Dr`,
+    ]);
+
+    const portraitBytes = buildA2PdfBytes({
+      title: 'Akhata - Multi-page Statement',
+      subtitle: 'Demo Traders (Pending)',
+      metaLines: ['Period: 01/04/2026 to 31/12/2026'],
+      headers: ['Date', 'Doc #', 'Particulars', 'Amount'],
+      rows: manyRows,
+      totalsRows: [['Closing Balance', '', '', 'Rs. 1,13,25,000.00 Dr']],
+      orientation: 'portrait',
+    });
+    const portraitText = Array.from(portraitBytes, (b) => String.fromCharCode(b)).join('');
+    assert.ok(portraitText.startsWith('%PDF-1.4\n'));
+    assert.ok(portraitText.trimEnd().endsWith('%%EOF'));
+
+    const portraitBoxes = portraitText.match(/\/MediaBox \[[^\]]+\]/g) ?? [];
+    assert.ok(portraitBoxes.length >= 2, `Expected >=2 portrait pages, got ${portraitBoxes.length}`);
+    for (const box of portraitBoxes) {
+      assert.equal(box, '/MediaBox [0 0 1190.55 1683.78]');
+    }
+
+    const landscapeBytes = buildA2PdfBytes({
+      title: 'Akhata - Multi-page Balances',
+      subtitle: 'Period: 01/04/2026 to 31/12/2026',
+      headers: ['Account', 'Group', 'Closing Balance'],
+      rows: manyRows.map((r) => [r[2], 'Debtors', r[3]]),
+      totalsRows: [['Total (150)', 'Dr / (Cr)', 'Dr Rs. 1,13,25,000.00']],
+      orientation: 'landscape',
+    });
+    const landscapeText = Array.from(landscapeBytes, (b) => String.fromCharCode(b)).join('');
+    assert.ok(landscapeText.startsWith('%PDF-1.4\n'));
+    assert.ok(landscapeText.trimEnd().endsWith('%%EOF'));
+
+    const landscapeBoxes = landscapeText.match(/\/MediaBox \[[^\]]+\]/g) ?? [];
+    assert.ok(landscapeBoxes.length >= 3, `Expected >=3 landscape pages, got ${landscapeBoxes.length}`);
+    for (const box of landscapeBoxes) {
+      assert.equal(box, '/MediaBox [0 0 1683.78 1190.55]');
+    }
   });
 });

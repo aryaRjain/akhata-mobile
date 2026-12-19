@@ -1,3 +1,4 @@
+import type { A2PdfDocumentSpec, PdfOrientation } from './a2PdfGenerator';
 import {
   formatDisplayDate,
   formatIndianAmount,
@@ -27,22 +28,71 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-const BASE_CSS = `
+function buildBaseCss(orientation: PdfOrientation = 'portrait'): string {
+  const pageSize = orientation === 'landscape' ? '594mm 420mm' : '420mm 594mm';
+  return `
+  @page { size: ${pageSize}; margin: 14mm; }
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { margin: 20px; color: #292929; font-size: 12px; }
+  body { margin: 0; color: #292929; font-size: 13px; }
   .header { border-bottom: 2px solid #404A33; padding-bottom: 8px; margin-bottom: 12px; }
-  .brand { font-size: 18px; font-weight: 800; color: #292929; margin: 0 0 2px 0; }
-  .subtitle { font-size: 12px; color: #555; margin: 0; }
+  .brand { font-size: 20px; font-weight: 800; color: #292929; margin: 0 0 2px 0; }
+  .subtitle { font-size: 13px; color: #555; margin: 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-  th { background: #404A33; color: #FFFFFF; text-align: left; padding: 7px 8px; font-size: 11px; }
-  td { border-bottom: 1px solid #D5D6D0; padding: 6px 8px; vertical-align: top; }
+  thead { display: table-header-group; }
+  tfoot { display: table-footer-group; }
+  tr { page-break-inside: avoid; break-inside: avoid; }
+  th { background: #404A33; color: #FFFFFF; text-align: left; padding: 8px 10px; font-size: 12px; }
+  td { border-bottom: 1px solid #D5D6D0; padding: 7px 10px; vertical-align: top; font-size: 12px; }
   .num { text-align: right; white-space: nowrap; }
   .dr { color: #2E6B2E; font-weight: 700; }
   .cr { color: #B42318; font-weight: 700; }
   .total-row td { background: #FCE9D6; font-weight: 800; border-top: 1.5px solid #404A33; }
-  .meta { margin: 6px 0; font-size: 11px; color: #444; }
+  .meta { margin: 6px 0; font-size: 12px; color: #444; }
   .copy-break { page-break-after: always; }
 `;
+}
+
+const BASE_CSS = buildBaseCss('portrait');
+const LANDSCAPE_CSS = buildBaseCss('landscape');
+
+export function buildStatementPdfSpec(
+  statement: StatementComputation,
+): A2PdfDocumentSpec {
+  const opening = formatSignedBalance(statement.openingBalancePaise);
+  const closing = formatSignedBalance(statement.closingBalancePaise);
+  return {
+    title: 'Akhata - Account Statement',
+    subtitle: `${statement.account.name} (${statement.tab})`,
+    metaLines: [
+      `Period: ${formatDisplayDate(statement.range.from)} to ${formatDisplayDate(statement.range.to)}`,
+    ],
+    headers: ['Date', 'Doc #', 'Particulars', 'Amount'],
+    rows: [
+      [
+        formatDisplayDate(statement.range.from),
+        'Opening',
+        'Opening Balance',
+        `Rs. ${opening.formatted} ${opening.side}`,
+      ],
+      ...statement.rows.map((row) => [
+        formatShortDate(row.date),
+        row.voucherLabel,
+        row.counterpartyName,
+        `Rs. ${formatIndianAmount(row.amountPaise)} ${row.side}`,
+      ]),
+    ],
+    totalsRows: [
+      [
+        `Total (${statement.rows.length})`,
+        'Period Dr / Cr',
+        `Dr Rs. ${formatIndianAmount(statement.periodDrPaise)}`,
+        `Cr Rs. ${formatIndianAmount(statement.periodCrPaise)}`,
+      ],
+      ['Closing Balance', '', '', `Rs. ${closing.formatted} ${closing.side}`],
+    ],
+    orientation: 'portrait',
+  };
+}
 
 export function buildStatementPrintHtml(statement: StatementComputation): string {
   const opening = formatSignedBalance(statement.openingBalancePaise);
@@ -138,6 +188,43 @@ export function computeBalancesGroupSummary(
   return Array.from(byGroup.values()).sort((a, b) => a.group.localeCompare(b.group));
 }
 
+export function buildBalancesPdfSpec(input: {
+  rows: BalancesRow[];
+  summary: BalancesSummary;
+  range: DateRange;
+  groupChip: string;
+  signFilter: string;
+  query: string;
+  orientation?: PdfOrientation;
+}): A2PdfDocumentSpec {
+  return {
+    title: 'Akhata - Balances Report',
+    subtitle: `Period: ${formatDisplayDate(input.range.from)} to ${formatDisplayDate(input.range.to)}`,
+    metaLines: [
+      `Group: ${input.groupChip} | Sign: ${input.signFilter}${input.query.trim() ? ` | Search: "${input.query.trim()}"` : ''}`,
+    ],
+    headers: ['Account', 'Group', 'Closing Balance'],
+    rows: input.rows.map((row) => {
+      const absStr = formatIndianAmount(Math.abs(row.closingBalancePaise));
+      const badge =
+        row.closingBalancePaise > 0
+          ? 'Dr'
+          : row.closingBalancePaise < 0
+            ? 'Cr'
+            : '';
+      return [row.account.name, row.account.group, `Rs. ${absStr} ${badge}`.trim()];
+    }),
+    totalsRows: [
+      [
+        `Total (${input.summary.count})`,
+        'Dr / (Cr)',
+        `Dr Rs. ${formatIndianAmount(input.summary.totalDrPaise)} | (Cr) Rs. ${formatIndianAmount(input.summary.totalCrPaise)}`,
+      ],
+    ],
+    orientation: input.orientation ?? 'landscape',
+  };
+}
+
 export function buildBalancesPrintHtml(input: {
   rows: BalancesRow[];
   summary: BalancesSummary;
@@ -145,6 +232,7 @@ export function buildBalancesPrintHtml(input: {
   groupChip: string;
   signFilter: string;
   query: string;
+  orientation?: PdfOrientation;
 }): string {
   const rowsHtml = input.rows
     .map((row) => {
@@ -167,10 +255,11 @@ export function buildBalancesPrintHtml(input: {
     })
     .join('');
 
+  const css = (input.orientation ?? 'landscape') === 'landscape' ? LANDSCAPE_CSS : BASE_CSS;
   return `
     <!DOCTYPE html>
     <html>
-      <head><meta charset="utf-8"><style>${BASE_CSS}</style></head>
+      <head><meta charset="utf-8"><style>${css}</style></head>
       <body>
         <div class="header">
           <p class="brand">Akhata — Balances Report</p>
@@ -197,6 +286,52 @@ export function buildBalancesPrintHtml(input: {
       </body>
     </html>
   `;
+}
+
+export function buildSalesPurchasePdfSpec(input: {
+  kind: TransactionVoucherKind;
+  docNumber: number | null;
+  date: CalendarDay;
+  partyName: string;
+  clientDocNo: string;
+  clientDocDate: CalendarDay | null;
+  lines: SalesPurchaseLineItem[];
+  narration: string;
+  totalUnitsScaled: number;
+  totalAmountPaise: number;
+}): A2PdfDocumentSpec {
+  const docLabel = input.docNumber
+    ? `${input.kind.toUpperCase()} / ${input.docNumber}`
+    : `${input.kind.toUpperCase()} / Draft`;
+  const metaLines = [
+    `Date: ${formatDisplayDate(input.date)}${input.kind === 'Purchase' && input.clientDocNo ? ` | Client Doc: ${input.clientDocNo}` : ''}${input.kind === 'Purchase' && input.clientDocDate ? ` (${formatDisplayDate(input.clientDocDate)})` : ''}`,
+  ];
+  if (input.narration.trim()) {
+    metaLines.push(`Narration: ${input.narration.trim()}`);
+  }
+  return {
+    title: `Akhata - ${docLabel}`,
+    subtitle: `Party: ${input.partyName || 'Not selected'}`,
+    metaLines,
+    headers: ['Product', 'Box / Bag', 'Size x Unit', 'Rate', 'Amount'],
+    rows: input.lines.map((line, idx) => [
+      `${idx + 1}. ${line.productName}`,
+      formatLineBoxDisplay(line),
+      formatLinePackingSizeDisplay(line),
+      `Rs. ${formatPaiseFixed2(line.ratePaise)}`,
+      `Rs. ${formatPaiseFixed2(line.amountPaise)}`,
+    ]),
+    totalsRows: [
+      [
+        `Total (${input.lines.length} items)`,
+        '',
+        '',
+        `Units: ${(input.totalUnitsScaled / 1000).toFixed(2)}`,
+        `Rs. ${formatPaiseFixed2(input.totalAmountPaise)}`,
+      ],
+    ],
+    orientation: 'portrait',
+  };
 }
 
 export function buildSalesPurchasePrintHtml(input: {

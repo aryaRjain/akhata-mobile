@@ -8,7 +8,6 @@ import {
   MenuSymbolIcon,
 } from '../components/LedgerIcons';
 import { NoticeModal } from '../components/NoticeModal';
-import { expo } from '../../../../app.json';
 import { LedgerColors, LedgerMetrics } from '../theme';
 
 interface HomeMenuItem {
@@ -72,7 +71,7 @@ export function HomeScreen() {
         showsVerticalScrollIndicator={false}>
         <View style={styles.logoBlock}>
           <AkhataLogo size={94} />
-          <Text style={styles.brandTitle}>{expo.name}</Text>
+          <Text style={styles.brandTitle}>Akhata</Text>
         </View>
 
         <View style={styles.menuList}>

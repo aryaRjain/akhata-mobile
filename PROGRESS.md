@@ -218,3 +218,27 @@ The standalone app now displays **Akhata**. Use the current colors in `src/featu
   - Switching connection profiles or server addresses keeps the active auth session signed in, updates `session.serverUrl`, closes the old real-time SSE stream, reconnects SSE to the selected address, and syncs with the server.
 - **Settings UI (`SettingsScreen.tsx`):** Shows active profile and server address, profile switcher pills (`Local Testing` / `Office Server`) with unsaved-draft protection, URL input, **Save Address**, **Test Connection**, and **Business & Sync** (`Register Owner`, `Sign In`, `Sync Now`, `Sign Out`, and owner-only **Reset business data**).
 - **Verification:** `npm run typecheck`, `npm run lint` (0 errors, 0 warnings), `npm test` (`58/58` tests across `25` suites, including two-way real-time SSE sync across two independently signed-in clients on different addresses), and `npx expo export --platform web` passed.
+
+
+---
+
+## Mandatory Auth, Remembered Sessions, Annual AMC & Settings Cleanup
+
+- **Auth & AMC Gate (`AuthAndAmcGate.tsx`, `authSessionStorage.ts`, `syncClient.ts`):** Enforces sign-in before rendering business screens, remembers sessions across restarts (`expo-secure-store` on native, non-secret metadata + server `HttpOnly` cookie on Web), supports device-specific Sign Out and active session revocation, and displays annual AMC status and owner-only renewal UI.
+- **Settings Layout:** Removed whole-business reset and manual `Sync Now` controls in favor of automatic sync with a compact read-only sync status, keeping Financial Years first, Connection Profiles & Active Sessions near the bottom, and Annual AMC License last.
+
+---
+
+## Box / Bag × Unit × Rate Pricing & Shared Packing-Size Stock
+
+- **Add/Edit Item (`M-06`, `S-07`, `S-08`):** Renamed `Box` to `Box / Bag`, labeled left input `Packing Size` and right input `Unit` around `×`, updated active-field labels and `Done` focus progression (`Packing Size` → `Unit` → `Rate`).
+- **Inventory vs. Pricing (`inventory.ts`, `salesPurchase.ts`):** Tracks box/bag stock strictly by `(productId, packDim1)` so entries sharing the same product and `Packing Size` share stock regardless of `Unit`. Calculates line amount as `Box / Bag × Unit × Rate` with half-up paise rounding once per line. Available stock displays beside the selected product as soon as `product` and `Packing Size` are entered.
+
+---
+
+## Password Persistence, A2 PDF Share & Keyboard Scrolling
+
+- **Server-Backed Password Change (`ResetPasswordScreen.tsx`, `settingsAndPassword.ts`, `LedgerStateContext.tsx`, `syncClient.ts`):** Replaced the local-only preview stub with `Current Password`, `New Password`, and confirmation fields backed by `POST /api/auth/change-password` (and owner-only `POST /api/auth/reset-user-password` in `syncClient.ts`), clearing fields and confirming success only after server persistence.
+- **Share & A2 PDFs (`a2PdfGenerator.ts`, `printPdf.ts`, `printTemplates.ts`):** Replaced `Print` / `PDF` / `Print / PDF` actions with `Share` across Sales/Purchase, Statement, and Balances. Added A2 `@page` CSS (`420mm × 594mm` portrait, `594mm × 420mm` landscape) and a pure-TS multi-page A2 PDF 1.4 generator (`[0 0 1190.55 1683.78]` portrait, `[0 0 1683.78 1190.55]` landscape) using `expo-sharing` on Android/iOS and Web Share API with PDF download fallback on Web.
+- **Keyboard Scrolling (`hooks/useKeyboardBottomInset.ts`):** Wrapped scrollable form bodies and fixed footers in `KeyboardAvoidingView` (`behavior="padding"` on native, `enabled={Platform.OS !== 'web'}`), avoiding double-counted safe-area insets when the keyboard is open and scrolling `Narration` into view on focus across `CashBankVoucherScreen`, `SalesPurchaseScreen`, `JvScreen`, `UchlakScreen`, `AccountsScreen`, `ProductsScreen`, `EmployeeScreen`, `ResetPasswordScreen`, `SettingsScreen`, and `AuthAndAmcGate`.
+- **Verification Split:** Separated standalone unit tests (`npm test` / `npm run test:standalone`, 12 test files) from sibling-backend integration tests (`npm run test:integration`, `connectionProfiles.test.ts` and `authAndAmc.test.ts`).

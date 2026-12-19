@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useLedgerState } from '../LedgerStateContext';
 import { AccountPickerModal } from '../components/AccountPickerModal';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -25,8 +26,11 @@ import { getDefaultDateForFinancialYear } from '../financialYears';
 import { hasValidPackingSize } from '../inventory';
 import { formatDisplayDate } from '../ledgerMath';
 import { resolveListPickAction } from '../masterData';
-import { printHtmlDocument } from '../printPdf';
-import { buildSalesPurchasePrintHtml } from '../printTemplates';
+import { sharePdfDocument } from '../printPdf';
+import {
+  buildSalesPurchasePdfSpec,
+  buildSalesPurchasePrintHtml,
+} from '../printTemplates';
 import {
   formatLineBoxDisplay,
   formatLinePackingSizeDisplay,
@@ -167,6 +171,8 @@ interface SalesPurchaseScreenProps {
 export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const returnTarget = kind === 'Sales' ? 'sales' : 'purchase';
 
   const {
@@ -419,9 +425,9 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
     });
   };
 
-  const handlePrintPress = async () => {
+  const handleSharePress = async () => {
     try {
-      const html = buildSalesPurchasePrintHtml({
+      const input = {
         kind,
         docNumber: draft.docNumber,
         date: draft.date,
@@ -432,17 +438,29 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
         narration: draft.narration,
         totalUnitsScaled: summary.totalUnitsScaled,
         totalAmountPaise: summary.totalAmountPaise,
+      };
+      const html = buildSalesPurchasePrintHtml({
+        ...input,
         copies: appSettings.invoiceCopies,
         printer: appSettings.printer,
       });
-      await printHtmlDocument(html);
+      const prefix = kind === 'Sales' ? 'Invoice' : 'Purchase';
+      const docPart = draft.docNumber
+        ? String(draft.docNumber).padStart(5, '0')
+        : 'Draft';
+      await sharePdfDocument({
+        html,
+        filename: `${prefix}-${docPart}.pdf`,
+        orientation: 'portrait',
+        pdfSpec: buildSalesPurchasePdfSpec(input),
+      });
     } catch (err) {
       setNotice({
-        title: 'Print Preview',
+        title: 'Share PDF',
         message:
           err instanceof Error
             ? err.message
-            : 'Unable to open the print / PDF sheet on this device.',
+            : 'Unable to share the A2 PDF on this device.',
       });
     }
   };
@@ -566,11 +584,14 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
 
       <KeyboardAvoidingView
         style={styles.flexBody}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
         <ScrollView
+          ref={scrollViewRef}
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           showsVerticalScrollIndicator={false}>
           {statusBanner ? (
             <View style={styles.statusBanner}>
@@ -749,16 +770,18 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
               setStatusBanner(null);
               setDraft((prev) => ({ ...prev, narration: text }));
             }}
+            onFocus={() => {
+              setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 120);
+            }}
             placeholder="Narration"
             placeholderTextColor={LedgerColors.inkSecondary}
             multiline
             style={styles.narrationInput}
           />
         </ScrollView>
-      </KeyboardAvoidingView>
 
-      {/* Bottom Summary Bar + + FAB + 5-Action Footer */}
-      <View style={[styles.footerContainer, { paddingBottom: insets.bottom }]}>
+        {/* Bottom Summary Bar + + FAB + 5-Action Footer */}
+        <View style={[styles.footerContainer, { paddingBottom: isKeyboardVisible ? 6 : insets.bottom }]}>
         <View style={styles.summaryRow}>
           <View style={styles.summaryBar}>
             <Text style={styles.summaryCount}>Total ({summary.count})</Text>
@@ -821,12 +844,12 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
           </Pressable>
 
           <Pressable
-            onPress={handlePrintPress}
+            onPress={handleSharePress}
             accessibilityRole="button"
-            accessibilityLabel="Print"
+            accessibilityLabel="Share"
             style={({ pressed }) => [styles.footerBtn, pressed && styles.footerPressed]}>
             <FooterActionIcon kind="print" />
-            <Text style={styles.footerBtnLabel}>Print</Text>
+            <Text style={styles.footerBtnLabel}>Share</Text>
           </Pressable>
 
           <Pressable
@@ -844,7 +867,8 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
             <Text style={styles.footerSaveLabel}>Save</Text>
           </Pressable>
         </View>
-      </View>
+        </View>
+      </KeyboardAvoidingView>
 
       {/* Single Date Picker (M-04 style) */}
       <SingleDatePickerModal

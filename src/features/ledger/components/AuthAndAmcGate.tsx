@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useLedgerState } from '../LedgerStateContext';
 import type { ConnectionProfileId } from '../connectionProfiles';
 import { LedgerColors, LedgerMetrics } from '../theme';
@@ -15,6 +18,7 @@ import { AkhataLogo } from './LedgerIcons';
 
 export function AuthAndAmcGate({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
   const {
     authSession,
     amcStatus,
@@ -53,13 +57,21 @@ export function AuthAndAmcGate({ children }: { children: React.ReactNode }) {
   // 1. Mandatory Sign-In Gate
   if (!authSession) {
     return (
-      <ScrollView
-        style={styles.screen}
-        contentContainerStyle={[
-          styles.container,
-          { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 28 },
-        ]}
-        keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={[
+            styles.container,
+            {
+              paddingTop: insets.top + 28,
+              paddingBottom: isKeyboardVisible ? 20 : insets.bottom + 28,
+            },
+          ]}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          keyboardShouldPersistTaps="handled">
         <View style={styles.brandBox}>
           <AkhataLogo size={76} />
           <Text style={styles.brandTitle}>Akhata</Text>
@@ -254,7 +266,8 @@ export function AuthAndAmcGate({ children }: { children: React.ReactNode }) {
             </View>
           ) : null}
         </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     );
   }
 
@@ -264,13 +277,21 @@ export function AuthAndAmcGate({ children }: { children: React.ReactNode }) {
       ? amcStatus.expiresAt.slice(0, 10)
       : 'Not yet activated';
     return (
-      <ScrollView
-        style={styles.screen}
-        contentContainerStyle={[
-          styles.container,
-          { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 28 },
-        ]}
-        keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={[
+            styles.container,
+            {
+              paddingTop: insets.top + 28,
+              paddingBottom: isKeyboardVisible ? 20 : insets.bottom + 28,
+            },
+          ]}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          keyboardShouldPersistTaps="handled">
         <View style={styles.brandBox}>
           <AkhataLogo size={72} />
           <Text style={styles.brandTitle}>{authSession.businessName}</Text>
@@ -354,7 +375,8 @@ export function AuthAndAmcGate({ children }: { children: React.ReactNode }) {
             <Text style={styles.signOutBtnText}>Sign Out</Text>
           </Pressable>
         </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     );
   }
 
