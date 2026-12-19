@@ -8,25 +8,33 @@ import {
   View,
 } from 'react-native';
 import {
-  evaluateLineItemDraft,
+  evaluatePackedLineItemDraft,
   formatPaiseFixed2,
 } from '../salesPurchase';
+import { getAvailableBoxesForProductSize, parsePackingDimension } from '../inventory';
 import { LedgerColors, LedgerMetrics } from '../theme';
-import type { ProductRecord, SalesPurchaseLineItem } from '../types';
+import type {
+  ProductRecord,
+  SalesPurchaseLineItem,
+  SalesPurchaseVoucher,
+} from '../types';
 
-export type LineNumericField = 'box' | 'qty' | 'rate';
+export type LineNumericField = 'box' | 'dim1' | 'dim2' | 'rate';
 
 export interface LineItemEditorDraft {
   editingLineId: string | null;
   product: Pick<ProductRecord, 'id' | 'description' | 'shortCode' | 'uom'> | null;
   boxText: string;
-  qtyText: string;
+  dim1Text: string;
+  dim2Text: string;
   rateText: string;
 }
 
 interface LineItemModalProps {
   visible: boolean;
   draft: LineItemEditorDraft;
+  txVouchers: SalesPurchaseVoucher[];
+  openingStockByKey?: Record<string, number>;
   onChangeDraft: (next: LineItemEditorDraft) => void;
   onOpenProductPicker: () => void;
   onCancel: () => void;
@@ -36,11 +44,15 @@ interface LineItemModalProps {
 
 /**
  * M-06 Line-Item Entry Modal + Numeric Calculator Keypad for SALES (S-07) & PURCHASE (S-08).
- * Preview formula assumption: Box * Qty * Rate, rounded half-up once per line to paise.
+ * Fields: Box / Bag | Packing Size × Unit | Rate.
+ * Amount = Box / Bag × Unit × Rate (half-up rounded once per line to paise).
+ * Packing Size identifies stock only and does not enter the price calculation.
  */
 export function LineItemModal({
   visible,
   draft,
+  txVouchers,
+  openingStockByKey = {},
   onChangeDraft,
   onOpenProductPicker,
   onCancel,
@@ -57,6 +69,8 @@ export function LineItemModal({
       {visible ? (
         <LineItemModalContent
           draft={draft}
+          txVouchers={txVouchers}
+          openingStockByKey={openingStockByKey}
           onChangeDraft={onChangeDraft}
           onOpenProductPicker={onOpenProductPicker}
           onCancel={onCancel}
@@ -70,7 +84,8 @@ export function LineItemModal({
 
 function getFieldValue(draft: LineItemEditorDraft, field: LineNumericField): string {
   if (field === 'box') return draft.boxText;
-  if (field === 'qty') return draft.qtyText;
+  if (field === 'dim1') return draft.dim1Text;
+  if (field === 'dim2') return draft.dim2Text;
   return draft.rateText;
 }
 
@@ -80,61 +95,87 @@ function setFieldValue(
   value: string,
 ): LineItemEditorDraft {
   if (field === 'box') return { ...draft, boxText: value };
-  if (field === 'qty') return { ...draft, qtyText: value };
+  if (field === 'dim1') return { ...draft, dim1Text: value };
+  if (field === 'dim2') return { ...draft, dim2Text: value };
   return { ...draft, rateText: value };
 }
 
 function defaultValueForField(field: LineNumericField): string {
   if (field === 'box') return '1';
+  if (field === 'dim1' || field === 'dim2') return '';
   return '0.0';
 }
 
 function fieldDisplayLabel(field: LineNumericField): string {
-  if (field === 'box') return 'Box';
-  if (field === 'qty') return 'Qty';
+  if (field === 'box') return 'Box / Bag';
+  if (field === 'dim1') return 'Packing Size';
+  if (field === 'dim2') return 'Unit';
   return 'Rate';
 }
 
 function maxDecimalsForField(field: LineNumericField): number {
-  return field === 'qty' ? 3 : 2;
+  if (field === 'dim1' || field === 'dim2') return 0;
+  return 2;
 }
 
 function LineItemModalContent({
   draft,
+  txVouchers,
+  openingStockByKey = {},
   onChangeDraft,
   onOpenProductPicker,
   onCancel,
   onRequestRemove,
   onCommitLine,
 }: Omit<LineItemModalProps, 'visible'>) {
-  const [activeField, setActiveField] = useState<LineNumericField>('qty');
-  const [replaceOnKey, setReplaceOnKey] = useState<boolean>(true);
+  const [activeField, setActiveField] = useState<LineNumericField>('dim1');
+  const [replaceOnKey, setReplaceOnKey] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const calculation = useMemo(
     () =>
-      evaluateLineItemDraft({
+      evaluatePackedLineItemDraft({
         productId: draft.product?.id ?? null,
         boxText: draft.boxText,
-        qtyText: draft.qtyText,
+        dim1Text: draft.dim1Text,
+        dim2Text: draft.dim2Text,
         rateText: draft.rateText,
       }),
-    [draft.product, draft.boxText, draft.qtyText, draft.rateText],
+    [draft.product, draft.boxText, draft.dim1Text, draft.dim2Text, draft.rateText],
+  );
+
+  const availableBoxes = useMemo(
+    () =>
+      getAvailableBoxesForProductSize(
+        txVouchers,
+        draft.product?.id ?? null,
+        draft.dim1Text,
+        openingStockByKey,
+      ),
+    [txVouchers, draft.product, draft.dim1Text, openingStockByKey],
   );
 
   const focusField = (nextField: LineNumericField) => {
     setActiveField(nextField);
-    setReplaceOnKey(true);
+    setReplaceOnKey(nextField === 'box' || nextField === 'rate');
     setValidationError(null);
   };
 
   const handleDigitOrDot = (token: string) => {
     setValidationError(null);
+    const isDim = activeField === 'dim1' || activeField === 'dim2';
+    if (isDim && token === '.') {
+      return;
+    }
+
     const current = getFieldValue(draft, activeField);
     const maxDecimals = maxDecimalsForField(activeField);
 
     let next: string;
-    if (replaceOnKey) {
+    if (isDim) {
+      if (current.length >= 6) return;
+      next = `${current}${token}`;
+    } else if (replaceOnKey) {
       next = token === '.' ? '0.' : token;
       setReplaceOnKey(false);
     } else {
@@ -159,6 +200,11 @@ function LineItemModalContent({
     setValidationError(null);
     setReplaceOnKey(false);
     const current = getFieldValue(draft, activeField);
+    const isDim = activeField === 'dim1' || activeField === 'dim2';
+    if (isDim) {
+      onChangeDraft(setFieldValue(draft, activeField, current.slice(0, -1)));
+      return;
+    }
     if (current.length <= 1) {
       onChangeDraft(setFieldValue(draft, activeField, '0'));
       setReplaceOnKey(true);
@@ -169,12 +215,17 @@ function LineItemModalContent({
 
   const handleClearField = () => {
     setValidationError(null);
-    setReplaceOnKey(true);
+    setReplaceOnKey(activeField === 'box' || activeField === 'rate');
     onChangeDraft(setFieldValue(draft, activeField, defaultValueForField(activeField)));
   };
 
-  const handleDone = () => {
-    if (!calculation.valid || !draft.product) {
+  const commitIfValid = () => {
+    if (
+      !calculation.valid ||
+      !draft.product ||
+      calculation.packDim1 === null ||
+      calculation.packDim2 === null
+    ) {
       setValidationError(calculation.error ?? 'Complete all required line fields.');
       return;
     }
@@ -186,6 +237,8 @@ function LineItemModalContent({
       shortCode: draft.product.shortCode,
       uom: draft.product.uom,
       boxScaled: calculation.boxScaled,
+      packDim1: calculation.packDim1,
+      packDim2: calculation.packDim2,
       qtyScaled: calculation.qtyScaled,
       ratePaise: calculation.ratePaise,
       unitsScaled: calculation.unitsScaled,
@@ -193,16 +246,44 @@ function LineItemModalContent({
     });
   };
 
-  const handleEnterAdvance = () => {
-    if (activeField === 'box') {
-      focusField('qty');
+  const handleDone = () => {
+    if (activeField === 'dim1') {
+      if (parsePackingDimension(draft.dim1Text) === null) {
+        setValidationError('Enter a positive whole number for Packing Size.');
+        return;
+      }
+      focusField('dim2');
       return;
     }
-    if (activeField === 'qty') {
+    if (activeField === 'dim2') {
+      if (parsePackingDimension(draft.dim2Text) === null) {
+        setValidationError('Enter a positive whole number for Unit.');
+        return;
+      }
       focusField('rate');
       return;
     }
-    handleDone();
+    commitIfValid();
+  };
+
+  const handleEnterAdvance = () => {
+    if (activeField === 'box') {
+      focusField('dim1');
+      return;
+    }
+    if (activeField === 'dim1') {
+      focusField('dim2');
+      return;
+    }
+    if (activeField === 'dim2') {
+      if (parsePackingDimension(draft.dim2Text) === null) {
+        setValidationError('Enter a positive whole number for Unit.');
+        return;
+      }
+      focusField('rate');
+      return;
+    }
+    commitIfValid();
   };
 
   const activeText = getFieldValue(draft, activeField);
@@ -266,33 +347,91 @@ function LineItemModalContent({
                 </Text>
               ) : null}
             </View>
+            {availableBoxes !== null ? (
+              <Text
+                accessibilityLabel={`${availableBoxes} boxes available`}
+                style={styles.stockCountText}>
+                {availableBoxes}
+              </Text>
+            ) : null}
             <Text style={styles.productChevron}>›</Text>
           </Pressable>
 
-          {/* Box / Qty / Rate Selector Row */}
+          {/* Box / Bag | Packing Size × Unit | Rate Selector Row */}
           <View style={styles.fieldsRow}>
-            {(
-              [
-                { key: 'box', label: 'Box', value: draft.boxText },
-                { key: 'qty', label: 'Qty', value: draft.qtyText },
-                { key: 'rate', label: 'Rate', value: draft.rateText },
-              ] as const
-            ).map((item) => {
-              const active = activeField === item.key;
-              return (
-                <Pressable
-                  key={item.key}
-                  onPress={() => focusField(item.key)}
-                  accessibilityRole="button"
-                  accessibilityLabel={item.label}
-                  style={[styles.fieldCard, active && styles.fieldCardActive]}>
-                  <Text style={styles.fieldLabel}>{item.label}</Text>
-                  <Text style={styles.fieldValue} numberOfLines={1}>
-                    {item.value || '0'}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            <Pressable
+              onPress={() => focusField('box')}
+              accessibilityRole="button"
+              accessibilityLabel="Box / Bag"
+              style={[
+                styles.fieldCard,
+                styles.boxCard,
+                activeField === 'box' && styles.fieldCardActive,
+              ]}>
+              <Text style={styles.fieldLabel}>Box / Bag</Text>
+              <Text style={styles.fieldValue} numberOfLines={1}>
+                {draft.boxText || '0'}
+              </Text>
+            </Pressable>
+
+            <View style={[styles.fieldCard, styles.packingCard]}>
+              <View style={styles.packingInputsRow}>
+                <View style={styles.dimCol}>
+                  <Text style={styles.fieldLabel}>Packing Size</Text>
+                  <Pressable
+                    onPress={() => focusField('dim1')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Packing Size"
+                    style={[
+                      styles.dimBox,
+                      activeField === 'dim1' && styles.dimBoxActive,
+                    ]}>
+                    <Text
+                      style={
+                        draft.dim1Text ? styles.dimBoxText : styles.dimBoxPlaceholder
+                      }
+                      numberOfLines={1}>
+                      {draft.dim1Text || '___'}
+                    </Text>
+                  </Pressable>
+                </View>
+                <Text style={styles.packingMultiply}>×</Text>
+                <View style={styles.dimCol}>
+                  <Text style={styles.fieldLabel}>Unit</Text>
+                  <Pressable
+                    onPress={() => focusField('dim2')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Unit"
+                    style={[
+                      styles.dimBox,
+                      activeField === 'dim2' && styles.dimBoxActive,
+                    ]}>
+                    <Text
+                      style={
+                        draft.dim2Text ? styles.dimBoxText : styles.dimBoxPlaceholder
+                      }
+                      numberOfLines={1}>
+                      {draft.dim2Text || '___'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+            <Pressable
+              onPress={() => focusField('rate')}
+              accessibilityRole="button"
+              accessibilityLabel="Rate"
+              style={[
+                styles.fieldCard,
+                styles.rateCard,
+                activeField === 'rate' && styles.fieldCardActive,
+              ]}>
+              <Text style={styles.fieldLabel}>Rate</Text>
+              <Text style={styles.fieldValue} numberOfLines={1}>
+                {draft.rateText || '0'}
+              </Text>
+            </Pressable>
           </View>
 
           {/* Amount Display & Active Entry Bar */}
@@ -319,7 +458,7 @@ function LineItemModalContent({
           </View>
 
           <Text style={styles.assumptionNote}>
-            Preview calculation: Box × Qty × Rate, half-up rounded per line.
+            Amount = Box / Bag × Unit × Rate, rounded half-up per line.
           </Text>
 
           {validationError ? (
@@ -490,20 +629,78 @@ const styles = StyleSheet.create({
     color: LedgerColors.inkPrimary,
     fontWeight: '500',
   },
+  stockCountText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: LedgerColors.inkPrimary,
+    fontVariant: ['tabular-nums'],
+    marginRight: 2,
+  },
   fieldsRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
   },
   fieldCard: {
     flex: 1,
-    minHeight: 58,
+    minHeight: 60,
     backgroundColor: LedgerColors.inputFill,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: LedgerColors.cardBorder,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 6,
     justifyContent: 'space-between',
+  },
+  boxCard: {
+    flex: 0.78,
+  },
+  packingCard: {
+    flex: 1.48,
+  },
+  rateCard: {
+    flex: 0.94,
+  },
+  packingInputsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  dimCol: {
+    flex: 1,
+    gap: 2,
+    alignItems: 'center',
+  },
+  dimBox: {
+    width: '100%',
+    minHeight: 28,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: LedgerColors.cardBorder,
+    backgroundColor: LedgerColors.canvasSurface,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  dimBoxActive: {
+    backgroundColor: LedgerColors.totalHighlight,
+    borderWidth: 2,
+    borderColor: LedgerColors.inkPrimary,
+  },
+  dimBoxText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: LedgerColors.inkPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  dimBoxPlaceholder: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: LedgerColors.inkSecondary,
+  },
+  packingMultiply: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: LedgerColors.inkPrimary,
   },
   fieldCardActive: {
     backgroundColor: LedgerColors.totalHighlight,

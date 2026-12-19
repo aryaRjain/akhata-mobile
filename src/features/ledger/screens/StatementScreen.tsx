@@ -14,6 +14,11 @@ import {
   formatSignedBalance,
 } from '../ledgerMath';
 import { useLedgerState } from '../LedgerStateContext';
+import { sharePdfDocument } from '../printPdf';
+import {
+  buildStatementPdfSpec,
+  buildStatementPrintHtml,
+} from '../printTemplates';
 import { LedgerColors, LedgerMetrics } from '../theme';
 import type { CalendarDay, DateRange, StatementTab } from '../types';
 
@@ -269,17 +274,30 @@ export function StatementScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() =>
-              setNotice({
-                title: 'PDF Export',
-                message: 'PDF export is unavailable in this preview.',
-              })
-            }
+            onPress={async () => {
+              if (!statement) return;
+              try {
+                await sharePdfDocument({
+                  html: buildStatementPrintHtml(statement),
+                  filename: `Statement-${statement.account.name}.pdf`,
+                  orientation: 'portrait',
+                  pdfSpec: buildStatementPdfSpec(statement),
+                });
+              } catch (err) {
+                setNotice({
+                  title: 'Share PDF',
+                  message:
+                    err instanceof Error
+                      ? err.message
+                      : 'Unable to share the A2 PDF on this device.',
+                });
+              }
+            }}
             accessibilityRole="button"
-            accessibilityLabel="PDF"
+            accessibilityLabel="Share"
             style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}>
             <FooterActionIcon kind="pdf" />
-            <Text style={styles.actionLabel}>PDF</Text>
+            <Text style={styles.actionLabel}>Share</Text>
           </Pressable>
 
           <Pressable

@@ -1,17 +1,26 @@
+import {
+  cloneFinancialYearBucket,
+  createEmptyFinancialYearBucket,
+  getFinancialYearStartForDate,
+} from './financialYears';
+import { getLocalTodayCalendarDay } from './ledgerMath';
+import { migrateOpeningStockKeys } from './inventory';
 import { cloneSampleData } from './sampleData';
 import { DEFAULT_APP_SETTINGS, type AppSettingsState } from './settingsAndPassword';
 import type {
   AccountRecord,
   CashBankVoucher,
   EmployeeRecord,
+  FinancialYearBucket,
   JvVoucher,
+  PendingSyncMutation,
   ProductRecord,
   SalesPurchaseVoucher,
   UchlakVoucher,
   VoucherEntry,
 } from './types';
 
-export const AKHATA_STORAGE_KEY = 'akhata.preview.store.v1';
+export const AKHATA_STORAGE_KEY = 'akhata.preview.store.v2';
 export const AKHATA_STORAGE_VERSION = 1 as const;
 
 export interface StorageBackend {
@@ -22,6 +31,12 @@ export interface StorageBackend {
 export interface PersistedAkhataSnapshotV1 {
   version: typeof AKHATA_STORAGE_VERSION;
   seeded: true;
+  dataGeneration: number;
+  serverSeq: number;
+  pendingMutations: PendingSyncMutation[];
+  activeFinancialYear: number;
+  financialYearsMigrated: boolean;
+  financialYears: Record<string, FinancialYearBucket>;
   accounts: AccountRecord[];
   employees: EmployeeRecord[];
   products: ProductRecord[];
@@ -35,43 +50,196 @@ export interface PersistedAkhataSnapshotV1 {
 
 export type HydrateStoreResult =
   | {
-      ok: true;
-      source: 'seeded' | 'loaded';
-      snapshot: PersistedAkhataSnapshotV1;
-    }
+    ok: true;
+    source: 'seeded' | 'loaded';
+    snapshot: PersistedAkhataSnapshotV1;
+  }
   | {
-      ok: false;
-      error: string;
-      fallbackSnapshot: PersistedAkhataSnapshotV1;
-    };
+    ok: false;
+    error: string;
+    fallbackSnapshot: PersistedAkhataSnapshotV1;
+  };
 
 export type PersistStoreResult =
   | { ok: true; snapshot: PersistedAkhataSnapshotV1 }
   | { ok: false; error: string; previousSnapshot: PersistedAkhataSnapshotV1 };
 
-export function createSeededSnapshot(): PersistedAkhataSnapshotV1 {
-  const sample = cloneSampleData();
+export function createCleanBusinessSnapshot(options?: {
+  dataGeneration?: number;
+  serverUrl?: string;
+}): PersistedAkhataSnapshotV1 {
   return {
     version: AKHATA_STORAGE_VERSION,
     seeded: true,
-    accounts: sample.accounts,
+    dataGeneration: options?.dataGeneration ?? 1,
+    serverSeq: 0,
+    pendingMutations: [],
+    activeFinancialYear: getFinancialYearStartForDate(getLocalTodayCalendarDay()),
+    financialYearsMigrated: true,
+    financialYears: {},
+    accounts: [],
+    employees: [],
+    products: [],
+    appSettings: {
+      ...DEFAULT_APP_SETTINGS,
+      serverUrl: options?.serverUrl ?? DEFAULT_APP_SETTINGS.serverUrl,
+    },
+    vouchers: [],
+    txVouchers: [],
+    cashBankVouchers: [],
+    jvVouchers: [],
+    uchlakVouchers: [],
+  };
+}
+
+export function createSeededSnapshot(): PersistedAkhataSnapshotV1 {
+  const sample = cloneSampleData();
+  const currentYear = getFinancialYearStartForDate(getLocalTodayCalendarDay());
+  return {
+    version: AKHATA_STORAGE_VERSION,
+    seeded: true,
+    dataGeneration: 1,
+    serverSeq: 0,
+    pendingMutations: [],
+    activeFinancialYear: currentYear,
+    financialYearsMigrated: true,
+    financialYears: {
+      [String(currentYear)]: createEmptyFinancialYearBucket(currentYear),
+    },
+    accounts: sample.accounts.map((acc) => ({
+      ...acc,
+      openingBalancePaise: 0,
+    })),
     employees: sample.employees,
     products: sample.products,
     appSettings: { ...DEFAULT_APP_SETTINGS },
-    vouchers: sample.vouchers,
-    txVouchers: sample.txVouchers,
-    cashBankVouchers: sample.cashBankVouchers,
-    jvVouchers: sample.jvVouchers,
-    uchlakVouchers: sample.uchlakVouchers,
+    vouchers: [],
+    txVouchers: [],
+    cashBankVouchers: [],
+    jvVouchers: [],
+    uchlakVouchers: [],
+  };
+}
+
+/**
+ * Idempotently migrates a legacy snapshot (without `financialYearsMigrated: true`)
+ * into April-March FinancialYearBuckets. Safe to rerun without duplicating
+ * balances, stock, or vouchers.
+ */
+export function migrateSnapshotToFinancialYears(
+  snapshot: PersistedAkhataSnapshotV1,
+  currentYear: number = getFinancialYearStartForDate(getLocalTodayCalendarDay()),
+): PersistedAkhataSnapshotV1 {
+  if (
+    snapshot.financialYearsMigrated === true &&
+    snapshot.financialYears &&
+    typeof snapshot.financialYears === 'object' &&
+    Object.keys(snapshot.financialYears).length > 0
+  ) {
+    const clonedYears: Record<string, FinancialYearBucket> = {};
+    for (const [k, b] of Object.entries(snapshot.financialYears)) {
+      const cloned = cloneFinancialYearBucket(b);
+      cloned.openingStockByKey = migrateOpeningStockKeys(cloned.openingStockByKey);
+      clonedYears[k] = cloned;
+    }
+    const activeYear =
+      typeof snapshot.activeFinancialYear === 'number' &&
+        clonedYears[String(snapshot.activeFinancialYear)]
+        ? snapshot.activeFinancialYear
+        : Number(Object.keys(clonedYears).sort()[0] ?? currentYear);
+    return {
+      ...snapshot,
+      activeFinancialYear: activeYear,
+      financialYearsMigrated: true,
+      financialYears: clonedYears,
+    };
+  }
+
+  const buckets: Record<string, FinancialYearBucket> = {};
+  const ensureBucket = (year: number): FinancialYearBucket => {
+    const key = String(year);
+    if (!buckets[key]) {
+      buckets[key] = createEmptyFinancialYearBucket(year);
+    }
+    return buckets[key];
+  };
+
+  ensureBucket(currentYear);
+
+  for (const v of snapshot.vouchers) {
+    ensureBucket(getFinancialYearStartForDate(v.date)).vouchers.push({ ...v });
+  }
+  for (const tv of snapshot.txVouchers) {
+    ensureBucket(getFinancialYearStartForDate(tv.date)).txVouchers.push({
+      ...tv,
+      lines: tv.lines.map((l) => ({ ...l })),
+    });
+  }
+  for (const cb of snapshot.cashBankVouchers) {
+    ensureBucket(getFinancialYearStartForDate(cb.date)).cashBankVouchers.push({
+      ...cb,
+      lines: cb.lines.map((l) => ({ ...l })),
+    });
+  }
+  for (const jv of snapshot.jvVouchers) {
+    ensureBucket(getFinancialYearStartForDate(jv.date)).jvVouchers.push({
+      ...jv,
+      lines: jv.lines.map((l) => ({ ...l })),
+    });
+  }
+  for (const uc of snapshot.uchlakVouchers) {
+    ensureBucket(getFinancialYearStartForDate(uc.date)).uchlakVouchers.push({
+      ...uc,
+      jamaLines: uc.jamaLines.map((l) => ({ ...l })),
+      udharLines: uc.udharLines.map((l) => ({ ...l })),
+    });
+  }
+
+  // Apply existing account opening figures once into the earliest migrated year
+  const sortedYears = Object.keys(buckets)
+    .map((k) => Number.parseInt(k, 10))
+    .sort((a, b) => a - b);
+  const earliestYear = sortedYears[0] ?? currentYear;
+  const earliestBucket = ensureBucket(earliestYear);
+  for (const acc of snapshot.accounts) {
+    if (acc.openingBalancePaise !== 0) {
+      earliestBucket.openingBalancesByAccountId[acc.id] = acc.openingBalancePaise;
+    }
+  }
+
+  const activeYear = buckets[String(currentYear)] ? currentYear : earliestYear;
+  return {
+    ...snapshot,
+    activeFinancialYear: activeYear,
+    financialYearsMigrated: true,
+    financialYears: buckets,
   };
 }
 
 export function cloneSnapshot(
   snapshot: PersistedAkhataSnapshotV1,
 ): PersistedAkhataSnapshotV1 {
+  const clonedYears: Record<string, FinancialYearBucket> = {};
+  if (snapshot.financialYears && typeof snapshot.financialYears === 'object') {
+    for (const [k, b] of Object.entries(snapshot.financialYears)) {
+      clonedYears[k] = cloneFinancialYearBucket(b);
+    }
+  }
   return {
     version: AKHATA_STORAGE_VERSION,
     seeded: true,
+    dataGeneration: typeof snapshot.dataGeneration === 'number' ? snapshot.dataGeneration : 1,
+    serverSeq: typeof snapshot.serverSeq === 'number' ? snapshot.serverSeq : 0,
+    pendingMutations: Array.isArray(snapshot.pendingMutations)
+      ? snapshot.pendingMutations.map((m) => ({
+        ...m,
+        payload: m.payload ? { ...m.payload } : {},
+      }))
+      : [],
+    activeFinancialYear:
+      snapshot.activeFinancialYear ?? getFinancialYearStartForDate(getLocalTodayCalendarDay()),
+    financialYearsMigrated: Boolean(snapshot.financialYearsMigrated),
+    financialYears: clonedYears,
     accounts: snapshot.accounts.map((a) => ({
       ...a,
       phoneNumbers: [...a.phoneNumbers],
@@ -167,7 +335,8 @@ export function createDurableStore(
         };
       }
 
-      const loaded = cloneSnapshot(parsed);
+      const migrated = migrateSnapshotToFinancialYears(parsed);
+      const loaded = cloneSnapshot(migrated);
       committedSnapshot = cloneSnapshot(loaded);
       return {
         ok: true,

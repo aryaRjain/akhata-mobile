@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useLedgerState } from '../LedgerStateContext';
 import { AccountPickerModal } from '../components/AccountPickerModal';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -22,7 +23,8 @@ import { SingleDatePickerModal } from '../components/SingleDatePickerModal';
 import { TransactionListModal } from '../components/TransactionListModal';
 import { useUnsavedNavigationGuard } from '../hooks/useUnsavedNavigationGuard';
 import { summarizeJvLines } from '../jvUchlak';
-import { formatDisplayDate, getLocalTodayCalendarDay } from '../ledgerMath';
+import { getDefaultDateForFinancialYear } from '../financialYears';
+import { formatDisplayDate } from '../ledgerMath';
 import { resolveListPickAction } from '../masterData';
 import { formatPaiseFixed2, formatScaledInt } from '../salesPurchase';
 import { LedgerColors, LedgerMetrics } from '../theme';
@@ -131,7 +133,10 @@ function lineItemToJvDraft(line: JvLineItem, accounts: AccountRecord[]): JvLineD
 export function JvScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const {
+    activeFinancialYear,
     accounts,
     vouchers,
     jvVouchers,
@@ -141,7 +146,10 @@ export function JvScreen() {
     deleteJv,
   } = useLedgerState();
 
-  const initialToday = useMemo(() => getLocalTodayCalendarDay(), []);
+  const initialToday = useMemo(
+    () => getDefaultDateForFinancialYear(activeFinancialYear),
+    [activeFinancialYear],
+  );
   const [draft, setDraft] = useState<JvDraftState>(() => emptyJvDraft(initialToday));
   const [baseline, setBaseline] = useState<JvDraftState>(() => emptyJvDraft(initialToday));
 
@@ -187,11 +195,11 @@ export function JvScreen() {
 
   const hasOpenModal = Boolean(
     notice ||
-      confirmState ||
-      lineAccountPickerOpen ||
-      lineModalOpen ||
-      dateModalOpen ||
-      listModalOpen,
+    confirmState ||
+    lineAccountPickerOpen ||
+    lineModalOpen ||
+    dateModalOpen ||
+    listModalOpen,
   );
 
   const navigationGuard = useUnsavedNavigationGuard({
@@ -239,11 +247,11 @@ export function JvScreen() {
   });
 
   const applyNewDraft = useCallback(() => {
-    const clean = emptyJvDraft(getLocalTodayCalendarDay());
+    const clean = emptyJvDraft(getDefaultDateForFinancialYear(activeFinancialYear));
     setDraft(clean);
     setBaseline(clean);
     setStatusBanner(null);
-  }, []);
+  }, [activeFinancialYear]);
 
   const applyLoadedVoucher = useCallback((voucher: JvVoucher) => {
     const loaded = recordToJvDraft(voucher);
@@ -401,11 +409,14 @@ export function JvScreen() {
 
       <KeyboardAvoidingView
         style={styles.flexBody}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
         <ScrollView
+          ref={scrollViewRef}
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           showsVerticalScrollIndicator={false}>
           {statusBanner ? (
             <View style={styles.statusBanner}>
@@ -471,21 +482,15 @@ export function JvScreen() {
             </View>
           </View>
 
-          {/* Account | Amount Table */}
-          <View style={styles.tableFrame}>
-            <View style={styles.tableHeader}>
-              <Text style={[styles.thText, styles.colAccount]}>Account</Text>
-              <Text style={[styles.thText, styles.colAmount]}>Amount</Text>
-            </View>
-
-            {draft.lines.length === 0 ? (
-              <View style={styles.emptyTableBox}>
-                <Text style={styles.emptyTableText}>
-                  Tap + below to add Debit and Credit lines.
-                </Text>
+          {/* Account | Amount Table (hidden when empty) */}
+          {draft.lines.length > 0 ? (
+            <View style={styles.tableFrame}>
+              <View style={styles.tableHeader}>
+                <Text style={[styles.thText, styles.colAccount]}>Account</Text>
+                <Text style={[styles.thText, styles.colAmount]}>Amount</Text>
               </View>
-            ) : (
-              draft.lines.map((line, idx) => (
+
+              {draft.lines.map((line, idx) => (
                 <Pressable
                   key={line.id}
                   onPress={() => {
@@ -521,9 +526,9 @@ export function JvScreen() {
                     </View>
                   </View>
                 </Pressable>
-              ))
-            )}
-          </View>
+              ))}
+            </View>
+          ) : null}
 
           {/* Narration */}
           <Text style={styles.narrationLabel}>Narration</Text>
@@ -533,16 +538,18 @@ export function JvScreen() {
               setStatusBanner(null);
               setDraft((prev) => ({ ...prev, narration: text }));
             }}
+            onFocus={() => {
+              setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 120);
+            }}
             placeholder="Narration"
             placeholderTextColor={LedgerColors.inkSecondary}
             multiline
             style={styles.narrationInput}
           />
         </ScrollView>
-      </KeyboardAvoidingView>
 
-      {/* Bottom Summary Strip + + FAB + List / New / Delete / Save */}
-      <View style={[styles.footerContainer, { paddingBottom: insets.bottom }]}>
+        {/* Bottom Summary Strip + + FAB + List / New / Delete / Save */}
+        <View style={[styles.footerContainer, { paddingBottom: isKeyboardVisible ? 6 : insets.bottom }]}>
         <View style={styles.summaryRow}>
           <View style={styles.summaryBar}>
             <Text style={styles.summaryCount}>Total ({summary.count})</Text>
@@ -580,7 +587,8 @@ export function JvScreen() {
           onSave={handleSavePress}
           canDelete={Boolean(draft.editingId)}
         />
-      </View>
+        </View>
+      </KeyboardAvoidingView>
 
       <SingleDatePickerModal
         visible={dateModalOpen}

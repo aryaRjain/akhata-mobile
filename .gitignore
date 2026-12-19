@@ -31,6 +31,9 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
+.env.*
+!.env.example
 .env*.local
 
 # typescript
@@ -41,5 +44,19 @@ example
 # generated native folders
 /ios
 /android
+android 2/
+ios 2/
+
+# native build artifacts & keystores
+*.keystore
+*.apk
+*.aab
+
+# local databases & logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+akhata-server-db*.json
 
 .test-dist/

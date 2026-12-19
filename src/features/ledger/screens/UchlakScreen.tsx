@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useLedgerState } from '../LedgerStateContext';
 import { AccountPickerModal } from '../components/AccountPickerModal';
 import {
@@ -28,7 +29,7 @@ import { NoticeModal } from '../components/NoticeModal';
 import { SingleDatePickerModal } from '../components/SingleDatePickerModal';
 import { useUnsavedNavigationGuard } from '../hooks/useUnsavedNavigationGuard';
 import { summarizeUchlakTabLines } from '../jvUchlak';
-import { getLocalTodayCalendarDay } from '../ledgerMath';
+import { getDefaultDateForFinancialYear } from '../financialYears';
 import { formatPaiseFixed2, formatScaledInt } from '../salesPurchase';
 import { LedgerColors, LedgerMetrics } from '../theme';
 import type {
@@ -147,7 +148,10 @@ function lineToDraft(line: CashBankLineItem, accounts: AccountRecord[]): CashBan
 export function UchlakScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const {
+    activeFinancialYear,
     accounts,
     vouchers,
     pendingAccountReturn,
@@ -155,7 +159,10 @@ export function UchlakScreen() {
     saveUchlak,
   } = useLedgerState();
 
-  const initialToday = useMemo(() => getLocalTodayCalendarDay(), []);
+  const initialToday = useMemo(
+    () => getDefaultDateForFinancialYear(activeFinancialYear),
+    [activeFinancialYear],
+  );
   const [draft, setDraft] = useState<UchlakDraftState>(() => emptyUchlakDraft(initialToday));
   const [baseline, setBaseline] = useState<UchlakDraftState>(() =>
     emptyUchlakDraft(initialToday),
@@ -210,11 +217,11 @@ export function UchlakScreen() {
 
   const hasOpenModal = Boolean(
     notice ||
-      confirmState ||
-      lineAccountPickerOpen ||
-      lineModalOpen ||
-      bankPickerOpen ||
-      dateModalOpen,
+    confirmState ||
+    lineAccountPickerOpen ||
+    lineModalOpen ||
+    bankPickerOpen ||
+    dateModalOpen,
   );
 
   const navigationGuard = useUnsavedNavigationGuard({
@@ -345,11 +352,14 @@ export function UchlakScreen() {
 
       <KeyboardAvoidingView
         style={styles.flexBody}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
         <ScrollView
+          ref={scrollViewRef}
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           showsVerticalScrollIndicator={false}>
           {statusBanner ? (
             <View style={styles.statusBanner}>
@@ -422,21 +432,15 @@ export function UchlakScreen() {
             })}
           </View>
 
-          {/* Account | Jama (or Udhar) Table */}
-          <View style={styles.tableFrame}>
-            <View style={styles.tableHeader}>
-              <Text style={[styles.thText, styles.colAccount]}>Account</Text>
-              <Text style={[styles.thText, styles.colAmount]}>{activeTab}</Text>
-            </View>
-
-            {activeLines.length === 0 ? (
-              <View style={styles.emptyTableBox}>
-                <Text style={styles.emptyTableText}>
-                  Tap + below to add {activeTab} entries.
-                </Text>
+          {/* Account | Jama (or Udhar) Table (hidden when empty) */}
+          {activeLines.length > 0 ? (
+            <View style={styles.tableFrame}>
+              <View style={styles.tableHeader}>
+                <Text style={[styles.thText, styles.colAccount]}>Account</Text>
+                <Text style={[styles.thText, styles.colAmount]}>{activeTab}</Text>
               </View>
-            ) : (
-              activeLines.map((line, idx) => (
+
+              {activeLines.map((line, idx) => (
                 <Pressable
                   key={line.id}
                   onPress={() => {
@@ -457,9 +461,9 @@ export function UchlakScreen() {
                     ₹ {formatPaiseFixed2(line.amountPaise)}
                   </Text>
                 </Pressable>
-              ))
-            )}
-          </View>
+              ))}
+            </View>
+          ) : null}
 
           {/* Narration */}
           <Text style={styles.narrationLabel}>Narration</Text>
@@ -469,16 +473,18 @@ export function UchlakScreen() {
               setStatusBanner(null);
               setDraft((prev) => ({ ...prev, narration: text }));
             }}
+            onFocus={() => {
+              setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 120);
+            }}
             placeholder="Narration"
             placeholderTextColor={LedgerColors.inkSecondary}
             multiline
             style={styles.narrationInput}
           />
         </ScrollView>
-      </KeyboardAvoidingView>
 
-      {/* Bottom Total Strip + + Button + Single Centered Save Pill */}
-      <View style={[styles.footerContainer, { paddingBottom: insets.bottom }]}>
+        {/* Bottom Total Strip + + Button + Single Centered Save Pill */}
+        <View style={[styles.footerContainer, { paddingBottom: isKeyboardVisible ? 6 : insets.bottom }]}>
         <View style={styles.summaryRow}>
           <View style={styles.summaryBar}>
             <Text style={styles.summaryCount}>
@@ -511,7 +517,8 @@ export function UchlakScreen() {
             <Text style={styles.centeredSaveLabel}>Save</Text>
           </Pressable>
         </View>
-      </View>
+        </View>
+      </KeyboardAvoidingView>
 
       <SingleDatePickerModal
         visible={dateModalOpen}

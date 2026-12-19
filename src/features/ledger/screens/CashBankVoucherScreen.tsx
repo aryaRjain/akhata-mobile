@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useLedgerState } from '../LedgerStateContext';
 import { AccountPickerModal } from '../components/AccountPickerModal';
 import {
@@ -24,7 +25,8 @@ import { NoticeModal } from '../components/NoticeModal';
 import { SingleDatePickerModal } from '../components/SingleDatePickerModal';
 import { TransactionListModal } from '../components/TransactionListModal';
 import { useUnsavedNavigationGuard } from '../hooks/useUnsavedNavigationGuard';
-import { formatDisplayDate, getLocalTodayCalendarDay } from '../ledgerMath';
+import { getDefaultDateForFinancialYear } from '../financialYears';
+import { formatDisplayDate } from '../ledgerMath';
 import { resolveListPickAction } from '../masterData';
 import { summarizeCashBankLines } from '../receiptPayment';
 import { formatPaiseFixed2, formatScaledInt } from '../salesPurchase';
@@ -153,9 +155,12 @@ interface CashBankVoucherScreenProps {
 export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const returnTarget = kind === 'Receipt' ? 'receipts' : 'payments';
 
   const {
+    activeFinancialYear,
     accounts,
     vouchers,
     cashBankVouchers,
@@ -165,7 +170,10 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
     deleteCashBank,
   } = useLedgerState();
 
-  const initialToday = useMemo(() => getLocalTodayCalendarDay(), []);
+  const initialToday = useMemo(
+    () => getDefaultDateForFinancialYear(activeFinancialYear),
+    [activeFinancialYear],
+  );
   const [draft, setDraft] = useState<CashBankDraftState>(() =>
     emptyCashBankDraft(initialToday),
   );
@@ -224,12 +232,12 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
 
   const hasOpenModal = Boolean(
     notice ||
-      confirmState ||
-      lineAccountPickerOpen ||
-      lineModalOpen ||
-      bankPickerOpen ||
-      dateModalOpen ||
-      listModalOpen,
+    confirmState ||
+    lineAccountPickerOpen ||
+    lineModalOpen ||
+    bankPickerOpen ||
+    dateModalOpen ||
+    listModalOpen,
   );
 
   const navigationGuard = useUnsavedNavigationGuard({
@@ -281,11 +289,11 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
   });
 
   const applyNewDraft = useCallback(() => {
-    const clean = emptyCashBankDraft(getLocalTodayCalendarDay());
+    const clean = emptyCashBankDraft(getDefaultDateForFinancialYear(activeFinancialYear));
     setDraft(clean);
     setBaseline(clean);
     setStatusBanner(null);
-  }, []);
+  }, [activeFinancialYear]);
 
   const applyLoadedVoucher = useCallback(
     (voucher: CashBankVoucher) => {
@@ -461,11 +469,14 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
 
       <KeyboardAvoidingView
         style={styles.flexBody}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
         <ScrollView
+          ref={scrollViewRef}
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           showsVerticalScrollIndicator={false}>
           {statusBanner ? (
             <View style={styles.statusBanner}>
@@ -518,21 +529,15 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
             </View>
           </View>
 
-          {/* Account | Amount Table */}
-          <View style={styles.tableFrame}>
-            <View style={styles.tableHeader}>
-              <Text style={[styles.thText, styles.colAccount]}>Account</Text>
-              <Text style={[styles.thText, styles.colAmount]}>Amount</Text>
-            </View>
-
-            {draft.lines.length === 0 ? (
-              <View style={styles.emptyTableBox}>
-                <Text style={styles.emptyTableText}>
-                  Tap + below to add account entries.
-                </Text>
+          {/* Account | Amount Table (hidden when empty) */}
+          {draft.lines.length > 0 ? (
+            <View style={styles.tableFrame}>
+              <View style={styles.tableHeader}>
+                <Text style={[styles.thText, styles.colAccount]}>Account</Text>
+                <Text style={[styles.thText, styles.colAmount]}>Amount</Text>
               </View>
-            ) : (
-              draft.lines.map((line, idx) => (
+
+              {draft.lines.map((line, idx) => (
                 <Pressable
                   key={line.id}
                   onPress={() => handleOpenEditLine(line)}
@@ -550,9 +555,9 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
                     ₹ {formatPaiseFixed2(line.amountPaise)}
                   </Text>
                 </Pressable>
-              ))
-            )}
-          </View>
+              ))}
+            </View>
+          ) : null}
 
           {/* Narration */}
           <Text style={styles.narrationLabel}>Narration</Text>
@@ -562,16 +567,18 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
               setStatusBanner(null);
               setDraft((prev) => ({ ...prev, narration: text }));
             }}
+            onFocus={() => {
+              setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 120);
+            }}
             placeholder="Narration"
             placeholderTextColor={LedgerColors.inkSecondary}
             multiline
             style={styles.narrationInput}
           />
         </ScrollView>
-      </KeyboardAvoidingView>
 
-      {/* Bottom Summary Bar + + FAB + List / New / Delete / Save */}
-      <View style={[styles.footerContainer, { paddingBottom: insets.bottom }]}>
+        {/* Bottom Summary Bar + + FAB + List / New / Delete / Save */}
+        <View style={[styles.footerContainer, { paddingBottom: isKeyboardVisible ? 6 : insets.bottom }]}>
         <View style={styles.summaryRow}>
           <View style={styles.summaryBar}>
             <Text style={styles.summaryCount}>Total ({summary.count})</Text>
@@ -596,7 +603,8 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
           onSave={handleSavePress}
           canDelete={Boolean(draft.editingId)}
         />
-      </View>
+        </View>
+      </KeyboardAvoidingView>
 
       {/* Date Picker */}
       <SingleDatePickerModal
