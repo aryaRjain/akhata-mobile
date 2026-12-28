@@ -924,6 +924,43 @@ export async function requestBackupKeyTest(
   }
 }
 
+export async function checkServerSyncSeq(
+  session: AuthSession,
+): Promise<
+  | { ok: true; serverSeq: number; dataGeneration: number }
+  | { ok: false; unsupported?: boolean; authExpired?: boolean }
+> {
+  const baseUrl = session.serverUrl.replace(/\/+$/, '');
+  try {
+    const res = await fetch(`${baseUrl}/api/sync/seq`, {
+      method: 'GET',
+      credentials: 'include',
+      headers: buildAuthHeaders(session),
+    });
+    if (res.status === 404) {
+      return { ok: false, unsupported: true };
+    }
+    if (res.status === 401) {
+      return { ok: false, authExpired: true };
+    }
+    const data = (await res.json()) as {
+      ok?: boolean;
+      serverSeq?: number;
+      dataGeneration?: number;
+    };
+    if (!res.ok || !data.ok || typeof data.serverSeq !== 'number') {
+      return { ok: false };
+    }
+    return {
+      ok: true,
+      serverSeq: data.serverSeq,
+      dataGeneration: typeof data.dataGeneration === 'number' ? data.dataGeneration : 1,
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function confirmBackupKeyTest(
   session: AuthSession,
   nonce: string,

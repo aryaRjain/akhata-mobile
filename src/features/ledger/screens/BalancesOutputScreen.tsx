@@ -31,6 +31,7 @@ import {
   summarizeBalancesRows,
 } from '../reportsMath';
 import { LedgerColors, LedgerMetrics } from '../theme';
+import { useSafePullToRefresh } from '../useSafePullToRefresh';
 import type { AccountFilterChip } from '../types';
 
 const GROUP_CHIPS: AccountFilterChip[] = ['All', 'Debtors', 'Creditors', 'Bank/Cash'];
@@ -54,6 +55,7 @@ export function BalancesOutputScreen() {
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
 
   const listScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const { refreshControl, scrollProps } = useSafePullToRefresh();
   const scrollYRef = useRef(0);
 
   useFocusEffect(
@@ -210,8 +212,13 @@ export function BalancesOutputScreen() {
 
           <ScrollView
             ref={listScrollRef}
+            refreshControl={refreshControl}
+            onScrollBeginDrag={scrollProps.onScrollBeginDrag}
+            onScrollEndDrag={scrollProps.onScrollEndDrag}
+            onMomentumScrollEnd={scrollProps.onMomentumScrollEnd}
             onScroll={(e) => {
               scrollYRef.current = e.nativeEvent.contentOffset.y;
+              scrollProps.onScroll(e);
             }}
             scrollEventThrottle={16}
             style={styles.listScroll}

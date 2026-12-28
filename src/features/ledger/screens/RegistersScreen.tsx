@@ -10,6 +10,7 @@ import {
 import { buildMonthlyRegisterRows } from '../postingEngine';
 import { getFinancialYearMonths } from '../reportsMath';
 import { LedgerColors, LedgerMetrics } from '../theme';
+import { useSafePullToRefresh } from '../useSafePullToRefresh';
 
 /**
  * S-15 Registers screen.
@@ -28,6 +29,7 @@ export function RegistersScreen() {
     () => getFinancialYearMonths(getDefaultDateForFinancialYear(activeFinancialYear)),
     [activeFinancialYear],
   );
+  const { refreshControl, scrollProps } = useSafePullToRefresh();
   const [selectedKey, setSelectedKey] = useState<string>(months[0]?.key ?? '2026-04');
 
   const selectedMonth = useMemo(
@@ -104,7 +106,9 @@ export function RegistersScreen() {
           <>
             <ScrollView
               style={styles.rowsScroll}
-              contentContainerStyle={styles.rowsContent}>
+              contentContainerStyle={styles.rowsContent}
+              refreshControl={refreshControl}
+              {...scrollProps}>
               {rows.map((row) => (
                 <View key={`${row.voucherType}-${row.id}`} style={styles.rowCard}>
                   <View style={styles.rowTop}>

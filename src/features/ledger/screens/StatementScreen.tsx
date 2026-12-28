@@ -21,6 +21,7 @@ import {
 } from '../printTemplates';
 import { LedgerColors, LedgerMetrics } from '../theme';
 import type { CalendarDay, DateRange, StatementTab } from '../types';
+import { useSafePullToRefresh } from '../useSafePullToRefresh';
 
 function SideBadge({ side }: { side: 'Dr' | 'Cr' }) {
   return (
@@ -43,6 +44,7 @@ export function StatementScreen() {
     to?: string;
   }>();
   const isReadOnlyPreview = params.previewOnly === '1';
+  const { refreshControl, scrollProps } = useSafePullToRefresh();
 
   const {
     accounts,
@@ -201,6 +203,8 @@ export function StatementScreen() {
         contentContainerStyle={styles.listContent}
         data={statement.rows}
         keyExtractor={(item) => item.id}
+        refreshControl={refreshControl}
+        {...scrollProps}
         ListHeaderComponent={
           <View style={styles.openingCard}>
             <Text style={styles.openingLabel}>Opening Balance</Text>
@@ -277,10 +281,21 @@ export function StatementScreen() {
             onPress={async () => {
               if (!statement) return;
               try {
+                const now = new Date();
+                const ts = [
+                  String(now.getHours()).padStart(2, '0'),
+                  String(now.getMinutes()).padStart(2, '0'),
+                  String(now.getSeconds()).padStart(2, '0'),
+                ].join('_');
+                const safeParty = statement.account.name
+                  .trim()
+                  .replace(/\s+/g, '_')
+                  .replace(/[^A-Za-z0-9_-]/g, '');
                 await sharePdfDocument({
                   html: buildStatementPrintHtml(statement),
-                  filename: `Statement-${statement.account.name}.pdf`,
+                  filename: `LedgerReport_${safeParty || 'Account'}_${ts}.pdf`,
                   orientation: 'portrait',
+                  pageSize: 'a5',
                   pdfSpec: buildStatementPdfSpec(statement),
                 });
               } catch (err) {

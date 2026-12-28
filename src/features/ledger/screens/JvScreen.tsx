@@ -550,43 +550,43 @@ export function JvScreen() {
 
         {/* Bottom Summary Strip + + FAB + List / New / Delete / Save */}
         <View style={[styles.footerContainer, { paddingBottom: isKeyboardVisible ? 6 : insets.bottom }]}>
-        <View style={styles.summaryRow}>
-          <View style={styles.summaryBar}>
-            <Text style={styles.summaryCount}>Total ({summary.count})</Text>
-            <View style={styles.summaryTotals}>
-              <Text style={styles.summaryValue}>
-                Dr {formatPaiseFixed2(summary.totalDebitPaise)}
-              </Text>
-              <Text style={styles.summaryValue}>
-                Cr {formatPaiseFixed2(summary.totalCreditPaise)}
-              </Text>
-              {summary.differencePaise > 0 ? (
-                <Text style={styles.diffText}>
-                  Diff: ₹ {formatPaiseFixed2(summary.differencePaise)}
+          <View style={styles.summaryRow}>
+            <View style={styles.summaryBar}>
+              <Text style={styles.summaryCount}>Total ({summary.count})</Text>
+              <View style={styles.summaryTotals}>
+                <Text style={styles.summaryValue}>
+                  Dr {formatPaiseFixed2(summary.totalDebitPaise)}
                 </Text>
-              ) : null}
+                <Text style={styles.summaryValue}>
+                  Cr {formatPaiseFixed2(summary.totalCreditPaise)}
+                </Text>
+                {summary.differencePaise > 0 ? (
+                  <Text style={styles.diffText}>
+                    Diff: ₹ {formatPaiseFixed2(summary.differencePaise)}
+                  </Text>
+                ) : null}
+              </View>
             </View>
+
+            <Pressable
+              onPress={() => {
+                setLineDraft(emptyJvLineDraft());
+                setLineModalOpen(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Add JV line"
+              style={({ pressed }) => [styles.addFab, pressed && { opacity: 0.85 }]}>
+              <Text style={styles.addFabPlus}>+</Text>
+            </Pressable>
           </View>
 
-          <Pressable
-            onPress={() => {
-              setLineDraft(emptyJvLineDraft());
-              setLineModalOpen(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Add JV line"
-            style={({ pressed }) => [styles.addFab, pressed && { opacity: 0.85 }]}>
-            <Text style={styles.addFabPlus}>+</Text>
-          </Pressable>
-        </View>
-
-        <FormBottomBar
-          onList={() => setListModalOpen(true)}
-          onNew={handleNewPress}
-          onDelete={handleDeletePress}
-          onSave={handleSavePress}
-          canDelete={Boolean(draft.editingId)}
-        />
+          <FormBottomBar
+            onList={() => setListModalOpen(true)}
+            onNew={handleNewPress}
+            onDelete={handleDeletePress}
+            onSave={handleSavePress}
+            canDelete={Boolean(draft.editingId)}
+          />
         </View>
       </KeyboardAvoidingView>
 

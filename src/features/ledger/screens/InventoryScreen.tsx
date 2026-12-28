@@ -16,6 +16,7 @@ import {
   formatPackingSizeLabel,
 } from '../inventory';
 import { LedgerColors, LedgerMetrics } from '../theme';
+import { useSafePullToRefresh } from '../useSafePullToRefresh';
 
 /**
  * Reports -> Inventory screen.
@@ -26,6 +27,7 @@ export function InventoryScreen() {
   const router = useRouter();
   const { products, txVouchers, openingStockByKey } = useLedgerState();
   const [query, setQuery] = useState('');
+  const { refreshControl, scrollProps } = useSafePullToRefresh();
 
   const allRows = useMemo(
     () => computeInventoryRows(products, txVouchers, openingStockByKey),
@@ -99,7 +101,10 @@ export function InventoryScreen() {
               </Text>
             </View>
           ) : (
-            <ScrollView style={styles.rowsScroll}>
+            <ScrollView
+              style={styles.rowsScroll}
+              refreshControl={refreshControl}
+              {...scrollProps}>
               {visibleRows.map((row, idx) => (
                 <View
                   key={row.key}

@@ -98,6 +98,7 @@ import {
   type AuthSession,
   type RealtimeSubscription,
   changeLoginPasswordOnServer,
+  checkServerSyncSeq,
   createMutationId,
   flushPendingMutationsToServer,
   listActiveSessions,
@@ -649,6 +650,40 @@ export function LedgerStateProvider({ children }: { children: React.ReactNode })
     }, 5000);
     return () => clearInterval(timer);
   }, [authSession, syncStatus, isReconnecting, runSyncCycle]);
+
+  // Lightweight 5s foreground poll checking serverSeq so multi-user updates sync automatically
+  useEffect(() => {
+    if (!authSession) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      if (cancelled || AppState.currentState !== 'active') return;
+      const session = authSessionRef.current;
+      if (!session || syncInFlightRef.current) return;
+
+      void (async () => {
+        const res = await checkServerSyncSeq(session);
+        if (cancelled) return;
+        if (res.ok) {
+          const cur = workingSnapshotRef.current;
+          if (
+            res.serverSeq !== cur.serverSeq ||
+            res.dataGeneration !== cur.dataGeneration ||
+            cur.pendingMutations.length > 0
+          ) {
+            await runSyncCycle(session);
+          }
+        } else if (res.authExpired) {
+          await clearSignedOutState();
+        } else if (res.unsupported) {
+          await runSyncCycle(session);
+        }
+      })();
+    }, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [authSession, runSyncCycle, clearSignedOutState]);
 
   const selectedAccount = useMemo(
     () => accounts.find((a) => a.id === selectedAccountId) ?? null,

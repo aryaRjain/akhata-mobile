@@ -579,30 +579,30 @@ export function CashBankVoucherScreen({ kind }: CashBankVoucherScreenProps) {
 
         {/* Bottom Summary Bar + + FAB + List / New / Delete / Save */}
         <View style={[styles.footerContainer, { paddingBottom: isKeyboardVisible ? 6 : insets.bottom }]}>
-        <View style={styles.summaryRow}>
-          <View style={styles.summaryBar}>
-            <Text style={styles.summaryCount}>Total ({summary.count})</Text>
-            <Text style={styles.summaryAmount}>
-              ₹ {formatPaiseFixed2(summary.totalAmountPaise)}
-            </Text>
+          <View style={styles.summaryRow}>
+            <View style={styles.summaryBar}>
+              <Text style={styles.summaryCount}>Total ({summary.count})</Text>
+              <Text style={styles.summaryAmount}>
+                ₹ {formatPaiseFixed2(summary.totalAmountPaise)}
+              </Text>
+            </View>
+
+            <Pressable
+              onPress={handleOpenAddLine}
+              accessibilityRole="button"
+              accessibilityLabel="Add account line"
+              style={({ pressed }) => [styles.addFab, pressed && { opacity: 0.85 }]}>
+              <Text style={styles.addFabPlus}>+</Text>
+            </Pressable>
           </View>
 
-          <Pressable
-            onPress={handleOpenAddLine}
-            accessibilityRole="button"
-            accessibilityLabel="Add account line"
-            style={({ pressed }) => [styles.addFab, pressed && { opacity: 0.85 }]}>
-            <Text style={styles.addFabPlus}>+</Text>
-          </Pressable>
-        </View>
-
-        <FormBottomBar
-          onList={() => setListModalOpen(true)}
-          onNew={handleNewPress}
-          onDelete={handleDeletePress}
-          onSave={handleSavePress}
-          canDelete={Boolean(draft.editingId)}
-        />
+          <FormBottomBar
+            onList={() => setListModalOpen(true)}
+            onNew={handleNewPress}
+            onDelete={handleDeletePress}
+            onSave={handleSavePress}
+            canDelete={Boolean(draft.editingId)}
+          />
         </View>
       </KeyboardAvoidingView>
 

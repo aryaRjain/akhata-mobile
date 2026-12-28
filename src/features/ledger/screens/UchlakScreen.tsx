@@ -485,38 +485,38 @@ export function UchlakScreen() {
 
         {/* Bottom Total Strip + + Button + Single Centered Save Pill */}
         <View style={[styles.footerContainer, { paddingBottom: isKeyboardVisible ? 6 : insets.bottom }]}>
-        <View style={styles.summaryRow}>
-          <View style={styles.summaryBar}>
-            <Text style={styles.summaryCount}>
-              {activeTab} Total ({tabSummary.count})
-            </Text>
-            <Text style={styles.summaryAmount}>
-              ₹ {formatPaiseFixed2(tabSummary.totalPaise)}
-            </Text>
+          <View style={styles.summaryRow}>
+            <View style={styles.summaryBar}>
+              <Text style={styles.summaryCount}>
+                {activeTab} Total ({tabSummary.count})
+              </Text>
+              <Text style={styles.summaryAmount}>
+                ₹ {formatPaiseFixed2(tabSummary.totalPaise)}
+              </Text>
+            </View>
+
+            <Pressable
+              onPress={() => {
+                setLineDraft(emptyLineDraft());
+                setLineModalOpen(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Add ${activeTab} row`}
+              style={({ pressed }) => [styles.addFab, pressed && { opacity: 0.85 }]}>
+              <Text style={styles.addFabPlus}>+</Text>
+            </Pressable>
           </View>
 
-          <Pressable
-            onPress={() => {
-              setLineDraft(emptyLineDraft());
-              setLineModalOpen(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Add ${activeTab} row`}
-            style={({ pressed }) => [styles.addFab, pressed && { opacity: 0.85 }]}>
-            <Text style={styles.addFabPlus}>+</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.centeredSaveRow}>
-          <Pressable
-            onPress={handleSavePress}
-            accessibilityRole="button"
-            accessibilityLabel="Save"
-            style={({ pressed }) => [styles.centeredSaveBtn, pressed && { opacity: 0.85 }]}>
-            <FooterActionIcon kind="save" color={LedgerColors.onAction} />
-            <Text style={styles.centeredSaveLabel}>Save</Text>
-          </Pressable>
-        </View>
+          <View style={styles.centeredSaveRow}>
+            <Pressable
+              onPress={handleSavePress}
+              accessibilityRole="button"
+              accessibilityLabel="Save"
+              style={({ pressed }) => [styles.centeredSaveBtn, pressed && { opacity: 0.85 }]}>
+              <FooterActionIcon kind="save" color={LedgerColors.onAction} />
+              <Text style={styles.centeredSaveLabel}>Save</Text>
+            </Pressable>
+          </View>
         </View>
       </KeyboardAvoidingView>
 

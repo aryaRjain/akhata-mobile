@@ -5,12 +5,18 @@ import { Platform } from 'react-native';
 import {
   type A2PdfDocumentSpec,
   type PdfOrientation,
+  type PdfPageSize,
   buildA2PdfBytes,
 } from './a2PdfGenerator';
 
 const A2_PRINT_DIMENSIONS = {
   portrait: { width: 1191, height: 1684 },
   landscape: { width: 1684, height: 1191 },
+} as const;
+
+const A5_PRINT_DIMENSIONS = {
+  portrait: { width: 420, height: 595 },
+  landscape: { width: 595, height: 420 },
 } as const;
 
 export function sanitizePdfFilename(raw: string): string {
@@ -26,6 +32,8 @@ export interface SharePdfOptions {
   html: string;
   filename: string;
   orientation?: PdfOrientation;
+  /** Defaults to 'a2' so ESTIMATE & Balances remain unchanged; Account Statement passes 'a5'. */
+  pageSize?: PdfPageSize;
   pdfSpec: A2PdfDocumentSpec;
 }
 
@@ -68,7 +76,6 @@ export async function sharePdfDocument(options: SharePdfOptions): Promise<void> 
           if (err instanceof Error && err.name === 'AbortError') {
             return;
           }
-          // Fall through to PDF download fallback if Web Share rejects
         }
       }
     }
@@ -89,7 +96,10 @@ export async function sharePdfDocument(options: SharePdfOptions): Promise<void> 
     throw new Error('PDF download is not supported in this environment.');
   }
 
-  const dims = A2_PRINT_DIMENSIONS[orientation];
+  const dims =
+    options.pageSize === 'a5'
+      ? A5_PRINT_DIMENSIONS[orientation]
+      : A2_PRINT_DIMENSIONS[orientation];
   const { uri } = await Print.printToFileAsync({
     html: options.html,
     width: dims.width,
