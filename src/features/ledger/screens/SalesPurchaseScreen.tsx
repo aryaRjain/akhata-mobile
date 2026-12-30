@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useLedgerState } from '../LedgerStateContext';
 import { AccountPickerModal } from '../components/AccountPickerModal';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -21,10 +22,18 @@ import { ProductPickerModal } from '../components/ProductPickerModal';
 import { SingleDatePickerModal } from '../components/SingleDatePickerModal';
 import { TransactionListModal } from '../components/TransactionListModal';
 import { useUnsavedNavigationGuard } from '../hooks/useUnsavedNavigationGuard';
-import { formatDisplayDate, getLocalTodayCalendarDay } from '../ledgerMath';
+import { getDefaultDateForFinancialYear } from '../financialYears';
+import { hasValidPackingSize } from '../inventory';
+import { formatDisplayDate } from '../ledgerMath';
 import { resolveListPickAction } from '../masterData';
+import { sharePdfDocument } from '../printPdf';
 import {
-  formatPackQtyDisplay,
+  buildSalesPurchasePdfSpec,
+  buildSalesPurchasePrintHtml,
+} from '../printTemplates';
+import {
+  formatLineBoxDisplay,
+  formatLinePackingSizeDisplay,
   formatPaiseFixed2,
   formatRateDisplay,
   formatScaledInt,
@@ -133,7 +142,8 @@ function emptyLineEditorDraft(): LineItemEditorDraft {
     editingLineId: null,
     product: null,
     boxText: '1',
-    qtyText: '0.0',
+    dim1Text: '',
+    dim2Text: '',
     rateText: '0.0',
   };
 }
@@ -148,7 +158,8 @@ function lineItemToEditorDraft(line: SalesPurchaseLineItem): LineItemEditorDraft
       uom: line.uom,
     },
     boxText: formatScaledInt(line.boxScaled, 2, 0),
-    qtyText: formatScaledInt(line.qtyScaled, 3, 1),
+    dim1Text: hasValidPackingSize(line) ? `${line.packDim1}` : '',
+    dim2Text: hasValidPackingSize(line) ? `${line.packDim2}` : '',
     rateText: formatScaledInt(line.ratePaise, 2, 1),
   };
 }
@@ -160,9 +171,13 @@ interface SalesPurchaseScreenProps {
 export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const returnTarget = kind === 'Sales' ? 'sales' : 'purchase';
 
   const {
+    activeFinancialYear,
+    openingStockByKey,
     accounts,
     products,
     txVouchers,
@@ -186,7 +201,10 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
     return accounts.find((a) => a.id === appSettings.salesCashAccountId) ?? null;
   }, [accounts, appSettings.salesCashAccountId, appSettings.walkInCustomer, kind]);
 
-  const initialToday = useMemo(() => getLocalTodayCalendarDay(), []);
+  const initialToday = useMemo(
+    () => getDefaultDateForFinancialYear(activeFinancialYear),
+    [activeFinancialYear],
+  );
   const [draft, setDraft] = useState<VoucherDraftState>(() => ({
     ...emptyVoucherDraft(initialToday),
     party: defaultWalkInParty,
@@ -206,6 +224,8 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
   const resumeLineAfterProductRef = useRef(false);
 
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const savingRef = useRef(false);
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
   const [confirmState, setConfirmState] = useState<{
     title: string;
@@ -257,12 +277,12 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
 
   const hasOpenModal = Boolean(
     notice ||
-      confirmState ||
-      productModalOpen ||
-      lineModalOpen ||
-      partyModalOpen ||
-      dateTarget ||
-      listModalOpen,
+    confirmState ||
+    productModalOpen ||
+    lineModalOpen ||
+    partyModalOpen ||
+    dateTarget ||
+    listModalOpen,
   );
 
   const navigationGuard = useUnsavedNavigationGuard({
@@ -315,14 +335,14 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
 
   const applyNewDraft = useCallback(() => {
     const clean: VoucherDraftState = {
-      ...emptyVoucherDraft(getLocalTodayCalendarDay()),
+      ...emptyVoucherDraft(getDefaultDateForFinancialYear(activeFinancialYear)),
       party: defaultWalkInParty,
     };
     setDraft(clean);
     setBaseline(clean);
     setActiveTab('Non Verified');
     setStatusBanner(null);
-  }, [defaultWalkInParty]);
+  }, [activeFinancialYear, defaultWalkInParty]);
 
   const applyLoadedVoucher = useCallback(
     (voucher: SalesPurchaseVoucher) => {
@@ -405,35 +425,72 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
     });
   };
 
-  const handlePrintPress = () => {
-    setNotice({
-      title: 'Print Preview',
-      message:
-        'Thermal/invoice printing is unavailable in this preview. Saved vouchers stay in memory only.',
-    });
+  const handleSharePress = async () => {
+    try {
+      const input = {
+        kind,
+        docNumber: draft.docNumber,
+        date: draft.date,
+        partyName: draft.party?.name ?? '',
+        clientDocNo: draft.clientDocNo,
+        clientDocDate: draft.clientDocDate,
+        lines: draft.lines,
+        narration: draft.narration,
+        totalUnitsScaled: summary.totalUnitsScaled,
+        totalAmountPaise: summary.totalAmountPaise,
+      };
+      const html = buildSalesPurchasePrintHtml({
+        ...input,
+        copies: appSettings.invoiceCopies,
+        printer: appSettings.printer,
+      });
+      const prefix = kind === 'Sales' ? 'Invoice' : 'Purchase';
+      const docPart = draft.docNumber
+        ? String(draft.docNumber).padStart(5, '0')
+        : 'Draft';
+      await sharePdfDocument({
+        html,
+        filename: `${prefix}-${docPart}.pdf`,
+        orientation: 'portrait',
+        pdfSpec: buildSalesPurchasePdfSpec(input),
+      });
+    } catch (err) {
+      setNotice({
+        title: 'Share PDF',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unable to share the A2 PDF on this device.',
+      });
+    }
   };
 
   const handleSavePress = async () => {
-    const res = await saveTxVoucher({
-      id: draft.editingId,
-      kind,
-      date: draft.date,
-      party: draft.party,
-      clientDocNo: draft.clientDocNo,
-      clientDocDate: draft.clientDocDate,
-      lines: draft.lines,
-      narration: draft.narration,
-      existingStatus: draft.status,
-    });
-    if (!res.ok) {
-      setNotice({ title: `Cannot Save ${kind}`, message: res.error });
-      return;
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setIsSaving(true);
+    try {
+      const res = await saveTxVoucher({
+        id: draft.editingId,
+        kind,
+        date: draft.date,
+        party: draft.party,
+        clientDocNo: draft.clientDocNo,
+        clientDocDate: draft.clientDocDate,
+        lines: draft.lines,
+        narration: draft.narration,
+        existingStatus: draft.status,
+      });
+      if (!res.ok) {
+        setNotice({ title: `Cannot Save ${kind}`, message: res.error });
+        return;
+      }
+      applyNewDraft();
+      setStatusBanner(kind === 'Sales' ? 'Sale saved' : 'Purchase saved');
+    } finally {
+      savingRef.current = false;
+      setIsSaving(false);
     }
-    const savedDraft = recordToVoucherDraft(res.voucher, accounts);
-    setDraft(savedDraft);
-    setBaseline(savedDraft);
-    setActiveTab(res.voucher.status);
-    setStatusBanner(`Saved ${kind.toUpperCase()} / ${res.voucher.docNumber} (${res.voucher.status})`);
   };
 
   const handleOpenAddLine = () => {
@@ -527,11 +584,14 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
 
       <KeyboardAvoidingView
         style={styles.flexBody}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
         <ScrollView
+          ref={scrollViewRef}
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           showsVerticalScrollIndicator={false}>
           {statusBanner ? (
             <View style={styles.statusBanner}>
@@ -654,25 +714,18 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
             })}
           </View>
 
-          {/* Line-Item Table Frame */}
-          <View style={styles.tableFrame}>
-            <View style={styles.tableHeader}>
-              <Text style={[styles.thText, styles.colProduct]}>Product</Text>
-              <Text style={[styles.thText, styles.colPackQty]}>Pack * Qty</Text>
-              <Text style={[styles.thText, styles.colRate]}>Rate</Text>
-              <Text style={[styles.thText, styles.colAmount]}>Amount</Text>
-            </View>
-
-            {visibleLines.length === 0 ? (
-              <View style={styles.emptyTableBox}>
-                <Text style={styles.emptyTableText}>
-                  {activeTab === draft.status
-                    ? 'Tap + below to add product lines.'
-                    : `No items under ${activeTab}. New vouchers save as Non Verified.`}
-                </Text>
+          {/* Line-Item Table Frame (hidden when empty) */}
+          {visibleLines.length > 0 ? (
+            <View style={styles.tableFrame}>
+              <View style={styles.tableHeader}>
+                <Text style={[styles.thText, styles.colProduct]}>Product</Text>
+                <Text style={[styles.thText, styles.colBox]}>Box / Bag</Text>
+                <Text style={[styles.thText, styles.colPacking]}>Size × Unit</Text>
+                <Text style={[styles.thText, styles.colRate]}>Rate</Text>
+                <Text style={[styles.thText, styles.colAmount]}>Amount</Text>
               </View>
-            ) : (
-              visibleLines.map((line, index) => (
+
+              {visibleLines.map((line, index) => (
                 <Pressable
                   key={line.id}
                   onPress={() => handleOpenEditLine(line)}
@@ -692,8 +745,11 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
                       {line.uom ? ` • ${line.uom}` : ''}
                     </Text>
                   </View>
-                  <Text style={[styles.cellNum, styles.colPackQty]}>
-                    {formatPackQtyDisplay(line)}
+                  <Text style={[styles.cellNum, styles.colBox]}>
+                    {formatLineBoxDisplay(line)}
+                  </Text>
+                  <Text style={[styles.cellNum, styles.colPacking]}>
+                    {formatLinePackingSizeDisplay(line)}
                   </Text>
                   <Text style={[styles.cellNum, styles.colRate]}>
                     {formatRateDisplay(line.ratePaise)}
@@ -702,9 +758,9 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
                     {formatPaiseFixed2(line.amountPaise)}
                   </Text>
                 </Pressable>
-              ))
-            )}
-          </View>
+              ))}
+            </View>
+          ) : null}
 
           {/* Narration Field (kept reachable cleanly above docked footer) */}
           <Text style={styles.narrationLabel}>Narration</Text>
@@ -714,16 +770,18 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
               setStatusBanner(null);
               setDraft((prev) => ({ ...prev, narration: text }));
             }}
+            onFocus={() => {
+              setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 120);
+            }}
             placeholder="Narration"
             placeholderTextColor={LedgerColors.inkSecondary}
             multiline
             style={styles.narrationInput}
           />
         </ScrollView>
-      </KeyboardAvoidingView>
 
-      {/* Bottom Summary Bar + + FAB + 5-Action Footer */}
-      <View style={[styles.footerContainer, { paddingBottom: insets.bottom }]}>
+        {/* Bottom Summary Bar + + FAB + 5-Action Footer */}
+        <View style={[styles.footerContainer, { paddingBottom: isKeyboardVisible ? 6 : insets.bottom }]}>
         <View style={styles.summaryRow}>
           <View style={styles.summaryBar}>
             <Text style={styles.summaryCount}>Total ({summary.count})</Text>
@@ -786,24 +844,31 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
           </Pressable>
 
           <Pressable
-            onPress={handlePrintPress}
+            onPress={handleSharePress}
             accessibilityRole="button"
-            accessibilityLabel="Print"
+            accessibilityLabel="Share"
             style={({ pressed }) => [styles.footerBtn, pressed && styles.footerPressed]}>
             <FooterActionIcon kind="print" />
-            <Text style={styles.footerBtnLabel}>Print</Text>
+            <Text style={styles.footerBtnLabel}>Share</Text>
           </Pressable>
 
           <Pressable
             onPress={handleSavePress}
+            disabled={isSaving}
             accessibilityRole="button"
             accessibilityLabel="Save"
-            style={({ pressed }) => [styles.footerSaveBtn, pressed && styles.footerPressed]}>
+            accessibilityState={{ disabled: isSaving }}
+            style={({ pressed }) => [
+              styles.footerSaveBtn,
+              isSaving && styles.footerDisabled,
+              pressed && styles.footerPressed,
+            ]}>
             <FooterActionIcon kind="save" color={LedgerColors.onAction} />
             <Text style={styles.footerSaveLabel}>Save</Text>
           </Pressable>
         </View>
-      </View>
+        </View>
+      </KeyboardAvoidingView>
 
       {/* Single Date Picker (M-04 style) */}
       <SingleDatePickerModal
@@ -846,6 +911,8 @@ export function SalesPurchaseScreen({ kind }: SalesPurchaseScreenProps) {
       <LineItemModal
         visible={lineModalOpen}
         draft={lineDraft}
+        txVouchers={txVouchers}
+        openingStockByKey={openingStockByKey}
         onChangeDraft={setLineDraft}
         onOpenProductPicker={() => setProductModalOpen(true)}
         onCancel={() => setLineModalOpen(false)}
@@ -1154,11 +1221,15 @@ const styles = StyleSheet.create({
     color: LedgerColors.onStrong,
   },
   colProduct: {
-    flex: 2,
+    flex: 1.7,
     paddingRight: 6,
   },
-  colPackQty: {
-    width: 68,
+  colBox: {
+    width: 36,
+    textAlign: 'right',
+  },
+  colPacking: {
+    width: 72,
     textAlign: 'right',
   },
   colRate: {

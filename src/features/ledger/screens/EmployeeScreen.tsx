@@ -1,5 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardBottomInset } from '../hooks/useKeyboardBottomInset';
 import { useLedgerState } from '../LedgerStateContext';
 import { AkhataSwitch } from '../components/AkhataSwitch';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -80,6 +83,7 @@ function draftsEqual(a: EmployeeDraftState, b: EmployeeDraftState): boolean {
 
 export function EmployeeScreen() {
   const insets = useSafeAreaInsets();
+  const { isKeyboardVisible } = useKeyboardBottomInset();
   const { employees, saveEmployee, deleteEmployee } = useLedgerState();
 
   const [draft, setDraft] = useState<EmployeeDraftState>(emptyEmployeeDraft);
@@ -294,10 +298,15 @@ export function EmployeeScreen() {
         </View>
       </View>
 
-      <ScrollView
-        style={styles.formScroll}
-        contentContainerStyle={styles.formContent}
-        keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior="padding"
+        enabled={Platform.OS !== 'web'}>
+        <ScrollView
+          style={styles.formScroll}
+          contentContainerStyle={styles.formContent}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          keyboardShouldPersistTaps="handled">
         {statusBanner ? (
           <View style={styles.statusBanner}>
             <Text style={styles.statusBannerText}>{statusBanner}</Text>
@@ -451,7 +460,7 @@ export function EmployeeScreen() {
         </ScrollView>
       </ScrollView>
 
-      <View style={{ paddingBottom: insets.bottom }}>
+      <View style={{ paddingBottom: isKeyboardVisible ? 6 : insets.bottom }}>
         <FormBottomBar
           onList={() => setListModalOpen(true)}
           onNew={handleNewPress}
@@ -459,7 +468,8 @@ export function EmployeeScreen() {
           onSave={handleSavePress}
           canDelete={Boolean(draft.editingId)}
         />
-      </View>
+        </View>
+      </KeyboardAvoidingView>
 
       <MasterListPickerModal
         visible={listModalOpen}

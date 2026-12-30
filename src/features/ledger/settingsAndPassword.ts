@@ -279,6 +279,44 @@ export function validateResetPasswordInputs(
   }
   return {
     ok: true,
-    message: 'Preview check passed. Your login is unchanged.',
+    message: 'Password validation passed.',
+  };
+}
+
+/**
+ * Validates current, new, and confirmation password inputs before sending to the server.
+ */
+export function validateChangePasswordInputs(
+  currentPassword: string,
+  newPassword: string,
+  reInputPassword: string,
+): ResetPasswordCheckResult {
+  if (currentPassword.trim().length === 0) {
+    return {
+      ok: false,
+      error: 'Please enter your Current Password.',
+    };
+  }
+  if (newPassword.trim().length < 4) {
+    return {
+      ok: false,
+      error: 'New Password must be at least 4 characters.',
+    };
+  }
+  if (reInputPassword.trim().length === 0) {
+    return {
+      ok: false,
+      error: 'Please confirm your New Password.',
+    };
+  }
+  if (newPassword !== reInputPassword) {
+    return {
+      ok: false,
+      error: 'New passwords do not match. Please re-enter both fields.',
+    };
+  }
+  return {
+    ok: true,
+    message: 'Validated.',
   };
 }

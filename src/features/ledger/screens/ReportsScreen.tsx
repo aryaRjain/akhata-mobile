@@ -21,6 +21,7 @@ const REPORTS_MENU_ITEMS: ReportsMenuItem[] = [
   { key: 'ledger', label: 'Ledger', symbol: 'ledger' },
   { key: 'registers', label: 'Registers', symbol: 'registers' },
   { key: 'balances', label: 'Balances', symbol: 'balances' },
+  { key: 'inventory', label: 'Inventory', symbol: 'registers' },
 ];
 
 export function ReportsScreen() {
@@ -38,6 +39,10 @@ export function ReportsScreen() {
     }
     if (item.key === 'balances') {
       router.push('/reports/balances');
+      return;
+    }
+    if (item.key === 'inventory') {
+      router.push('/reports/inventory');
       return;
     }
     setNoticeLabel(item.label);

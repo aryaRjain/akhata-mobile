@@ -170,3 +170,75 @@ The standalone app now displays **Akhata**. Use the current colors in `src/featu
   - `Uchlak`: `Jama` (Line `Cr`, Bank/Cash `Dr`), `Udhar` (Line `Dr`, Bank/Cash `Cr`).
 - **Settings Consistency:** `SalesPurchaseScreen` now pre-fills the configured `salesCashAccountId` when `walkInCustomer` is enabled.
 - **Verification:** `npm run typecheck`, `npm run lint`, and `npm test` (`50/50` tests across `21` suites) passed.
+
+---
+
+## PDF Export, Balances Summary & Invoice Print
+
+- **Package:** Added `expo-print` (SDK 58 compatible) and `src/features/ledger/printPdf.ts` (`printHtmlDocument`) + `src/features/ledger/printTemplates.ts`.
+- **Statement (`S-14`) → `PDF`:** Generates formatted account statement HTML (account, tab, date range, opening balance, rows, totals, closing balance) and opens the native Print / Save-as-PDF sheet.
+- **Balances (`S-17`) → `PDF` & `Summary`:** `PDF` exports the filtered Balances report; `Summary` opens a modal with group-wise `Dr`, `Cr`, and Net Position totals plus a `Print / PDF` button.
+- **Sales / Purchase (`S-07`, `S-08`) → `Print`:** Generates invoice/voucher printout respecting `appSettings.invoiceCopies` and `appSettings.printer`, opening the native Print / Save-as-PDF sheet.
+- **Verification:** `npm run typecheck`, `npm run lint`, and `npm test` (`51/51` tests across `22` suites) passed.
+
+---
+
+## Packing Size, Live Stock Display & Reports → Inventory
+
+- **Packing Size (`M-06`, `S-07`, `S-08`):** Replaced `Qty` in Add Item / Edit Item with `Box | Packing Size | Rate`. `Packing Size` has two independently tappable empty integer inputs (`[___] × [___]`) accepting positive whole numbers (including 2-, 3-, and 4+ digit values), normalizing leading zeros (`024 × 036` → `24 × 36`) while keeping `24 × 36` and `36 × 24` distinct. `Done` on the first dimension advances to the second; `Done` on the second valid dimension advances to `Rate`. Clear and Backspace affect only the active field. Internal `Qty` is fixed to `1` (`qtyScaled = 1000`), so `Amount = Box × Rate` with half-up paise rounding. Updated the voucher table to `Product | Box | Packing Size | Rate | Amount`.
+- **Available Stock Display:** Both Sales and Purchase item dialogs display the live available box count from committed `txVouchers` right-aligned before the chevron (`accessibilityLabel="${availableBoxes} boxes available"`), blank while incomplete and `0` for valid empty combinations.
+- **Reports → Inventory (`src/app/reports/inventory.tsx` & `InventoryScreen.tsx`):** Added `Inventory` to `Reports` with `Product | Packing Size | Available Boxes` columns, keyed internally by `(productId, packDim1, packDim2)` so product renames preserve stock.
+- **Stock Movements & Enforcement (`src/features/ledger/inventory.ts`):** Purchases increase stock and Sales decrease stock once per saved voucher (`Non Verified` and `Verified` both counted once; editing replaces prior movement; deleting reverses movement). Sales or Purchase edits/deletions that would leave any `(productId, dim1, dim2)` below `0` are blocked atomically with `"insufficient stock available"` and a single `OK` button, keeping the draft/voucher intact. Legacy unsized lines and product opening balances without a valid size are excluded from active inventory while preserving historical invoice amounts.
+- **Verification:** `npm run typecheck`, `npm run lint`, `npm test` (`53/53` tests across `23` suites, including `inventory.test.ts`), and `npx expo export --platform web` passed.
+
+---
+
+## Financial Years (Settings, Year-End Transfers & Deletion Rules)
+
+- **Financial Years Section (`SettingsScreen.tsx`):** Added a dedicated Financial Years card showing the active April–March year (`FY YYYY-YY`), year switcher chips, **Create New Financial Year** (creates the next year or opens it if already present), **Transfer Balances** (`source → destination`), **Transfer Stock Inventory** (`source → destination`), and **Delete Old Financial Year** (past years only).
+- **Per-Year Isolation & Shared Masters (`financialYears.ts`, `storage.ts`, `LedgerStateContext.tsx`):**
+  - Each year stores its own `openingBalancesByAccountId`, `openingStockByKey`, `completedTransfers`, and all 6 voucher collections (`vouchers`, `txVouchers`, `cashBankVouchers`, `jvVouchers`, `uchlakVouchers`). Account and Product identities remain shared across years.
+  - Voucher dates are validated against the active year (`[startYear-04-01, (startYear+1)-03-31]`). `migrateSnapshotToFinancialYears` groups legacy dated vouchers into their April–March year and applies existing opening figures once idempotently.
+- **Transfer Rules:**
+  - **Transfer Balances:** Computes each party's closing balance as of 31 March using the statement closing formula (`opening + periodDr - periodCr`) across all projected voucher types (`Sales`, `Purchase`, `Receipt`, `Payment`, `JV`, `Uchlak`, and base `vouchers`, counting both `Non Verified`/`Pending` and `Verified`), reconciles totals, and writes `openingBalancesByAccountId` into the receiving year.
+  - **Transfer Stock Inventory:** Copies closing boxes per `(productId, dim1, dim2)` (keeping `24 × 36` and `36 × 24` separate) into the receiving year's `openingStockByKey`. Both `InventoryScreen` and `LineItemModal` (Sales & Purchase selectors) include `openingStockByKey`.
+  - Transfers are stored in the receiving year, run once per `(source, destination, type)`, and survive old-voucher or whole-year deletion.
+- **Deletion Rules:**
+  - Individual `Sales`, `Purchase`, `Receipt`, and `Payment` deletions in an old year preserve completed transfers in the receiving year.
+  - **Delete Old Financial Year** is restricted to past years, displays a pre-delete summary (exact year, status of both transfers, voucher count across all 6 types, and explicit warnings for any incomplete transfer), leaves everything intact on Cancel, and removes the year and all its vouchers/openings/reports on Confirm while preserving shared parties/products and receiving-year openings.
+- **Verification:** `npm run typecheck`, `npm run lint`, `npm test` (`55/55` tests across `24` suites, including `financialYears.test.ts`), and `npx expo export --platform web` passed.
+
+---
+
+## Connection Profiles (Unified Server & Business DB, Real-Time Two-Way Sync)
+
+- **Unified Business DB & Addressing (`server/package.json`, `server/src/server.mjs`):** `localhost`, the laptop's LAN IP (`HOST=0.0.0.0 PORT=4000`), and the office static IP (`HOST=0.0.0.0 PORT=4430` / HTTPS proxy) all reach the same server and the exact same business database (`server/data/akhata-server-db.json` by default). Disposable databases (`os.tmpdir()`) are used only in automated tests.
+- **Business-Scoped Local Cache & Auth (`connectionProfiles.ts`, `authSessionStorage.ts`, `LedgerStateContext.tsx`):**
+  - `getScopedStoreKey(_profile, _serverUrl, businessId)` keys the local store strictly by `businessId` (`akhata.store.v3::biz::<businessId>`), so switching between `localhost`, LAN IP, or the office static IP never forks or creates a second business/database.
+  - Switching connection profiles or server addresses keeps the active auth session signed in, updates `session.serverUrl`, closes the old real-time SSE stream, reconnects SSE to the selected address, and syncs with the server.
+- **Settings UI (`SettingsScreen.tsx`):** Shows active profile and server address, profile switcher pills (`Local Testing` / `Office Server`) with unsaved-draft protection, URL input, **Save Address**, **Test Connection**, and **Business & Sync** (`Register Owner`, `Sign In`, `Sync Now`, `Sign Out`, and owner-only **Reset business data**).
+- **Verification:** `npm run typecheck`, `npm run lint` (0 errors, 0 warnings), `npm test` (`58/58` tests across `25` suites, including two-way real-time SSE sync across two independently signed-in clients on different addresses), and `npx expo export --platform web` passed.
+
+
+---
+
+## Mandatory Auth, Remembered Sessions, Annual AMC & Settings Cleanup
+
+- **Auth & AMC Gate (`AuthAndAmcGate.tsx`, `authSessionStorage.ts`, `syncClient.ts`):** Enforces sign-in before rendering business screens, remembers sessions across restarts (`expo-secure-store` on native, non-secret metadata + server `HttpOnly` cookie on Web), supports device-specific Sign Out and active session revocation, and displays annual AMC status and owner-only renewal UI.
+- **Settings Layout:** Removed whole-business reset and manual `Sync Now` controls in favor of automatic sync with a compact read-only sync status, keeping Financial Years first, Connection Profiles & Active Sessions near the bottom, and Annual AMC License last.
+
+---
+
+## Box / Bag × Unit × Rate Pricing & Shared Packing-Size Stock
+
+- **Add/Edit Item (`M-06`, `S-07`, `S-08`):** Renamed `Box` to `Box / Bag`, labeled left input `Packing Size` and right input `Unit` around `×`, updated active-field labels and `Done` focus progression (`Packing Size` → `Unit` → `Rate`).
+- **Inventory vs. Pricing (`inventory.ts`, `salesPurchase.ts`):** Tracks box/bag stock strictly by `(productId, packDim1)` so entries sharing the same product and `Packing Size` share stock regardless of `Unit`. Calculates line amount as `Box / Bag × Unit × Rate` with half-up paise rounding once per line. Available stock displays beside the selected product as soon as `product` and `Packing Size` are entered.
+
+---
+
+## Password Persistence, A2 PDF Share & Keyboard Scrolling
+
+- **Server-Backed Password Change (`ResetPasswordScreen.tsx`, `settingsAndPassword.ts`, `LedgerStateContext.tsx`, `syncClient.ts`):** Replaced the local-only preview stub with `Current Password`, `New Password`, and confirmation fields backed by `POST /api/auth/change-password` (and owner-only `POST /api/auth/reset-user-password` in `syncClient.ts`), clearing fields and confirming success only after server persistence.
+- **Share & A2 PDFs (`a2PdfGenerator.ts`, `printPdf.ts`, `printTemplates.ts`):** Replaced `Print` / `PDF` / `Print / PDF` actions with `Share` across Sales/Purchase, Statement, and Balances. Added A2 `@page` CSS (`420mm × 594mm` portrait, `594mm × 420mm` landscape) and a pure-TS multi-page A2 PDF 1.4 generator (`[0 0 1190.55 1683.78]` portrait, `[0 0 1683.78 1190.55]` landscape) using `expo-sharing` on Android/iOS and Web Share API with PDF download fallback on Web.
+- **Keyboard Scrolling (`hooks/useKeyboardBottomInset.ts`):** Wrapped scrollable form bodies and fixed footers in `KeyboardAvoidingView` (`behavior="padding"` on native, `enabled={Platform.OS !== 'web'}`), avoiding double-counted safe-area insets when the keyboard is open and scrolling `Narration` into view on focus across `CashBankVoucherScreen`, `SalesPurchaseScreen`, `JvScreen`, `UchlakScreen`, `AccountsScreen`, `ProductsScreen`, `EmployeeScreen`, `ResetPasswordScreen`, `SettingsScreen`, and `AuthAndAmcGate`.
+- **Verification Split:** Separated standalone unit tests (`npm test` / `npm run test:standalone`, 12 test files) from sibling-backend integration tests (`npm run test:integration`, `connectionProfiles.test.ts` and `authAndAmc.test.ts`).

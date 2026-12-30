@@ -8,6 +8,7 @@ import {
   filterSettingsCatalog,
   settingsStateToDraft,
   validateAndBuildSettings,
+  validateChangePasswordInputs,
   validateResetPasswordInputs,
 } from '../settingsAndPassword';
 
@@ -20,7 +21,12 @@ describe('Reset Password (S-18): transient dummy validation', () => {
     const matched = validateResetPasswordInputs('demo1234', 'demo1234');
     assert.equal(matched.ok, true);
     if (!matched.ok) return;
-    assert.equal(matched.message, 'Preview check passed. Your login is unchanged.');
+    assert.equal(matched.message, 'Password validation passed.');
+
+    assert.equal(validateChangePasswordInputs('', 'demo1234', 'demo1234').ok, false);
+    assert.equal(validateChangePasswordInputs('old1234', 'abc', 'abc').ok, false);
+    assert.equal(validateChangePasswordInputs('old1234', 'demo1234', 'demo9999').ok, false);
+    assert.equal(validateChangePasswordInputs('old1234', 'demo1234', 'demo1234').ok, true);
   });
 });
 

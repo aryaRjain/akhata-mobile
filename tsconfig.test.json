@@ -16,12 +16,18 @@
     "src/features/ledger/ledgerMath.ts",
     "src/features/ledger/masterData.ts",
     "src/features/ledger/salesPurchase.ts",
+    "src/features/ledger/inventory.ts",
     "src/features/ledger/receiptPayment.ts",
     "src/features/ledger/jvUchlak.ts",
     "src/features/ledger/reportsMath.ts",
+    "src/features/ledger/financialYears.ts",
     "src/features/ledger/postingEngine.ts",
+    "src/features/ledger/printTemplates.ts",
     "src/features/ledger/settingsAndPassword.ts",
     "src/features/ledger/storage.ts",
+    "src/features/ledger/connectionProfiles.ts",
+    "src/features/ledger/authSessionStorage.ts",
+    "src/features/ledger/syncClient.ts",
     "src/features/ledger/sampleData.ts",
     "src/features/ledger/__tests__/**/*.ts"
   ]

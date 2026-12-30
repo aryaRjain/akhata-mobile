@@ -34,9 +34,14 @@ describe('Durable local storage (createDurableStore)', () => {
     assert.equal(firstLoad.source, 'seeded');
     assert.equal(firstLoad.snapshot.version, AKHATA_STORAGE_VERSION);
     assert.ok(firstLoad.snapshot.accounts.length > 0);
+    assert.ok(firstLoad.snapshot.accounts.every((a) => a.openingBalancePaise === 0));
     assert.ok(firstLoad.snapshot.employees.length > 0);
     assert.ok(firstLoad.snapshot.products.length > 0);
-    assert.ok(firstLoad.snapshot.txVouchers.length > 0);
+    assert.deepEqual(firstLoad.snapshot.vouchers, []);
+    assert.deepEqual(firstLoad.snapshot.txVouchers, []);
+    assert.deepEqual(firstLoad.snapshot.cashBankVouchers, []);
+    assert.deepEqual(firstLoad.snapshot.jvVouchers, []);
+    assert.deepEqual(firstLoad.snapshot.uchlakVouchers, []);
 
     const raw = backend.dump()[AKHATA_STORAGE_KEY];
     assert.ok(raw);
@@ -163,10 +168,40 @@ describe('Durable local storage (createDurableStore)', () => {
     if (!editRes.ok) return;
     snap.accounts = editRes.records;
 
-    // Delete a sales voucher
-    const targetTx = snap.txVouchers[0];
-    assert.ok(targetTx);
-    const delTxRes = deleteTransactionVoucher(snap.txVouchers, targetTx.id, targetTx.kind);
+    // Create and then delete a sales voucher
+    const prod = snap.products[0];
+    assert.ok(prod);
+    const createdTx = saveTransactionVoucher(snap.txVouchers, {
+      id: null,
+      kind: 'Sales',
+      date: '2026-04-12',
+      party: targetAcc,
+      clientDocNo: '',
+      clientDocDate: null,
+      lines: [
+        {
+          id: 'line-del-1',
+          productId: prod.id,
+          productName: prod.description,
+          shortCode: prod.shortCode,
+          uom: prod.uom,
+          boxScaled: 100,
+          qtyScaled: 1000,
+          ratePaise: 1000,
+          unitsScaled: 1000,
+          amountPaise: 1000,
+        },
+      ],
+      narration: '',
+    });
+    assert.equal(createdTx.ok, true);
+    if (!createdTx.ok) return;
+
+    const delTxRes = deleteTransactionVoucher(
+      createdTx.vouchers,
+      createdTx.voucher.id,
+      createdTx.voucher.kind,
+    );
     assert.equal(delTxRes.ok, true);
     if (!delTxRes.ok) return;
     snap.txVouchers = delTxRes.vouchers;
@@ -187,7 +222,7 @@ describe('Durable local storage (createDurableStore)', () => {
     const editedAcc = reopened.snapshot.accounts.find((a) => a.id === targetAcc.id);
     assert.equal(editedAcc?.name, `${targetAcc.name} (Edited)`);
     assert.equal(
-      reopened.snapshot.txVouchers.some((v) => v.id === targetTx.id),
+      reopened.snapshot.txVouchers.some((v) => v.id === createdTx.voucher.id),
       false,
     );
     // Deliberately emptied collection must stay empty after restart

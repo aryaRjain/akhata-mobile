@@ -8,8 +8,8 @@ import {
   MenuSymbolIcon,
 } from '../components/LedgerIcons';
 import { NoticeModal } from '../components/NoticeModal';
-import { expo } from '../../../../app.json';
 import { LedgerColors, LedgerMetrics } from '../theme';
+import { useSafePullToRefresh } from '../useSafePullToRefresh';
 
 interface HomeMenuItem {
   key: string;
@@ -31,6 +31,7 @@ const HOME_MENU_ITEMS: HomeMenuItem[] = [
 export function HomeScreen() {
   const router = useRouter();
   const [noticeLabel, setNoticeLabel] = useState<string | null>(null);
+  const { refreshControl, scrollProps } = useSafePullToRefresh();
 
   const handlePressItem = (item: HomeMenuItem) => {
     if (item.key === 'employee') {
@@ -69,10 +70,12 @@ export function HomeScreen() {
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.container}
-        showsVerticalScrollIndicator={false}>
+        showsVerticalScrollIndicator={false}
+        refreshControl={refreshControl}
+        {...scrollProps}>
         <View style={styles.logoBlock}>
           <AkhataLogo size={94} />
-          <Text style={styles.brandTitle}>{expo.name}</Text>
+          <Text style={styles.brandTitle}>Akhata</Text>
         </View>
 
         <View style={styles.menuList}>
